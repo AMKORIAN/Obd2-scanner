@@ -1,0 +1,13 @@
+{
+  "name": "Drivewell Vehicle Health",
+  "short_name": "Drivewell",
+  "description": "A clear view of your vehicle's OBD-II health.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0c151b",
+  "theme_color": "#0c151b",
+  "icons": [
+    { "src": "drivewell-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
