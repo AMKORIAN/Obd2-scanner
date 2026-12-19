@@ -21,6 +21,8 @@ export function airFlow(v) {
 }
 export function fuelLph(v) {
   if (Number.isFinite(v.fuelRate)) return v.fuelRate;
+  // Deceleration fuel cut: injectors are off although air still flows.
+  if (typeof v.fuelsys === 'string' && /decel/.test(v.fuelsys) && (v.speed || 0) > 10 && (v.load || 0) < 30) return 0;
   const a = airFlow(v);
   if (!Number.isFinite(a)) return NaN;
   const lambda = Number.isFinite(v.lambdaCmd) ? v.lambdaCmd : 1;
@@ -231,8 +233,11 @@ export class HealthAnalyzer {
       if (Number.isFinite(v.load)) push(this.idleLoad, v.load, 600);
     }
     if (warm && Number.isFinite(v.speed) && v.speed > 40) {
-      if (Number.isFinite(v.o2v1)) push(this.rearO2[0], v.o2v1, 400);
-      if (Number.isFinite(v.o2v5)) push(this.rearO2[1], v.o2v5, 400);
+      // only steady cruising in closed loop: decel fuel cut drives the rear O2 to ~0 V and would look like a bad cat
+      if (closed && (v.load || 0) > 18) {
+        if (Number.isFinite(v.o2v1)) push(this.rearO2[0], v.o2v1, 400);
+        if (Number.isFinite(v.o2v5)) push(this.rearO2[1], v.o2v5, 400);
+      }
       if (Number.isFinite(v.iat) && Number.isFinite(v.ambient)) push(this.iatDelta, v.iat - v.ambient, 400);
     }
   }
@@ -302,22 +307,22 @@ export class HealthAnalyzer {
 
     // --- Cooling
     if (this.coolantMax > -99) {
-      if (this.coolantMax >= 108) add('Cooling', 'crit', `Engine overheating (${this.coolantMax.toFixed(0)} °C)`, 'Normal operating temperature is about 85–98 °C.', 'Stop safely and let it cool. Check the coolant level (only when cold), the radiator fans, water pump and hoses. Continued overheating can warp the aluminium heads.', 35);
-      else if (this.coolantMax >= 102) add('Cooling', 'warn', `Running hot (${this.coolantMax.toFixed(0)} °C peak)`, '', 'Check the coolant level and that both radiator fans run when the A/C is on.', 12);
+      if (this.coolantMax >= 110) add('Cooling', 'crit', `Engine overheating (${this.coolantMax.toFixed(0)} °C)`, 'Normal operating temperature is about 85–98 °C.', 'Stop safely and let it cool. Check the coolant level (only when cold), the radiator fans, water pump and hoses. Continued overheating can warp the aluminium heads.', 35);
+      else if (this.coolantMax >= 105) add('Cooling', 'warn', `Running hot (${this.coolantMax.toFixed(0)} °C peak)`, '', 'Check the coolant level and that both radiator fans run when the A/C is on.', 12);
       else if (this.warmAt === null && this.runSeconds > 900 && this.coolantMax < 70) add('Cooling', 'warn', 'Engine not reaching operating temperature', `Only ${this.coolantMax.toFixed(0)} °C after ${(this.runSeconds / 60).toFixed(0)} min.`, 'The thermostat is probably stuck open (P0128 may follow). This hurts fuel economy and engine life.', 10);
       else if (this.warmAt !== null) add('Cooling', 'ok', `Cooling normal (peak ${this.coolantMax.toFixed(0)} °C)`, `Warmed up in ${fmtDur(this.warmAt)}.`, '', 0);
       else add('Cooling', 'info', `Warming up (${this.coolantMax.toFixed(0)} °C)`, '', '', 0);
     }
 
     // --- Electrical
-    const vRun = this.volts.length > 5 ? mean(this.volts) : (ctx.voltage && ctx.running ? ctx.voltage : null);
+    const vRun = this.volts.length > 5 ? mean(this.volts) : null;
     if (vRun) {
       if (vRun < 13.0) add('Electrical', 'crit', `Low charging voltage (${vRun.toFixed(2)} V)`, 'With the engine running the alternator should give 13.5–14.7 V.', 'Have the alternator and battery load-tested. Check the battery terminals and the drive belt.', 18);
       else if (vRun < 13.4) add('Electrical', 'warn', `Weak charging voltage (${vRun.toFixed(2)} V)`, '', 'Check the battery terminals for corrosion and test the alternator output.', 8);
       else if (vRun > 15.0) add('Electrical', 'crit', `Over-charging (${vRun.toFixed(2)} V)`, '', 'The voltage regulator may be failing, which can boil the battery. Get the alternator checked.', 15);
       else add('Electrical', 'ok', `Charging system healthy (${vRun.toFixed(2)} V)`, '', '', 0);
     }
-    const rest = this.restVolts || (ctx.voltage && !ctx.running ? ctx.voltage : null);
+    const rest = this.restVolts;
     if (rest) {
       if (rest < 12.2) add('Electrical', 'warn', `Battery low at rest (${rest.toFixed(2)} V)`, 'A healthy, charged battery rests at about 12.5–12.8 V.', 'Charge it and have it load-tested. Batteries over 4–5 years old often fail without warning.', 8);
       else add('Electrical', 'ok', `Battery resting voltage OK (${rest.toFixed(2)} V)`, '', '', 0);
@@ -325,7 +330,7 @@ export class HealthAnalyzer {
 
     // --- Catalyst (rear O2 activity)
     for (const [i, arr] of this.rearO2.entries()) {
-      if (arr.length < 60) continue;
+      if (arr.length < 90) continue;
       const s = std(arr);
       if (s > 0.15) add('Emissions', 'warn', `Bank ${i + 1} catalytic converter may be weak`, `The rear O2 sensor is fluctuating a lot (σ ${s.toFixed(2)} V). A healthy cat keeps it steady.`, 'Fix any misfire or fuel-trim issue first. A P0420/P0430 code will follow if efficiency keeps dropping.', 8);
       else add('Emissions', 'ok', `Bank ${i + 1} catalyst looks efficient`, '', '', 0);

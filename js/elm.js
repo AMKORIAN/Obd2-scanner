@@ -35,6 +35,12 @@ export class BleTransport {
         try { services.push(await this.server.getPrimaryService(s)); } catch { /* not present */ }
       }
     }
+    // Try the best-known OBD services first, in BLE_SERVICES order.
+    const rank = s => {
+      const i = BLE_SERVICES.findIndex(u => { try { return BluetoothUUID.getService(u) === s.uuid; } catch { return false; } });
+      return i < 0 ? 99 : i;
+    };
+    services.sort((a, b) => rank(a) - rank(b));
     for (const svc of services) {
       let chars;
       try { chars = await svc.getCharacteristics(); } catch { continue; }
@@ -123,19 +129,24 @@ export class ELM327 {
 
   // Send one command and resolve with the cleaned response text. Commands are serialised.
   send(cmd, timeout = 3000) {
-    const run = () => new Promise((resolve, reject) => {
+    const run = async () => {
+      // After a timeout the adapter may still send a late reply: let it arrive and discard it.
+      if (this.stale) { this.stale = false; await sleep(350); }
       this.buf = '';
-      const timer = setTimeout(() => { this.pending = null; reject(new Error('Timeout waiting for ' + cmd)); }, timeout);
-      this.pending = { resolve, timer };
-      this.t.write(cmd + '\r').catch(e => { clearTimeout(timer); this.pending = null; reject(e); });
-    }).then(raw => {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { this.pending = null; this.stale = true; reject(new Error('Timeout waiting for ' + cmd)); }, timeout);
+        this.pending = { resolve, timer };
+        this.t.write(cmd + '\r').catch(e => { clearTimeout(timer); this.pending = null; reject(e); });
+      });
+    };
+    const runClean = () => run().then(raw => {
       const clean = raw.replace(/\0/g, '').split(/[\r\n]+/).map(l => l.trim())
         .filter(l => l && l.replace(/\s/g, '') !== cmd.replace(/\s/g, '') && !/^SEARCHING/i.test(l) && !/^BUS INIT/i.test(l))
         .join('\n');
       this.log(cmd, clean);
       return clean;
     });
-    const p = this.queue.then(run, run);
+    const p = this.queue.then(runClean, runClean);
     this.queue = p.catch(() => { });
     return p;
   }
@@ -210,9 +221,10 @@ export class ELM327 {
   }
 
   async clearDTCs() {
-    const r = (await this.send('04', 8000)).replace(/\s/g, '').toUpperCase();
-    if (/7F04/.test(r)) return { ok: false, refused: true, raw: r };
-    return { ok: /^44|\n44/.test(r) || r.includes('44'), refused: false, raw: r };
+    const r = await this.send('04', 8000);
+    const msgs = parseMessages(r);
+    if (msgs.some(m => m[0] === 0x7F && m[1] === 0x04)) return { ok: false, refused: true, raw: r };
+    return { ok: msgs.some(m => m[0] === 0x44), refused: false, raw: r };
   }
 
   async readInfo(pid) {
