@@ -107,7 +107,9 @@ async function connect(demo) {
     const elm = new ELM327(t, termLog);
     t.onDisconnect = () => onLost(elm);
     await elm.init(setStep);
-    Object.assign(S, { elm, transport: t, demo, connected: true, dead: new Set(), fails: {}, values: {}, vt: {}, hist: {}, static: {} });
+    Object.assign(S, { elm, transport: t, demo, connected: true, dead: new Set(), fails: {}, values: {}, vt: {}, hist: {}, static: {}, timeouts: 0,
+      dtc: { stored: [], pending: [], permanent: [] }, scanned: false, monitors: null, freeze: null, vin: null, cal: null });
+    feed.length = 0; alertState.last = '';
     setStep('Reading which sensors your car supports');
     S.supported = await elm.getSupported();
     for (const p of STATIC_PIDS) if (S.supported.has(p)) {
@@ -119,6 +121,7 @@ async function connect(demo) {
     S.vin = await elm.readInfo(2).catch(() => null);
     S.cal = await elm.readInfo(4).catch(() => null);
     S.voltage = await elm.readVoltage();
+    if (S.voltage && !S.supported.has(0x42)) setValue('volts', S.voltage, Date.now());
     setStep('');
     drive.reset(); health.reset();
     setStatus(demo ? 'demo on' : 'on', demo ? 'Demo' : 'Live');
@@ -190,7 +193,8 @@ function setValue(k, v, now) {
 
 async function pollLoop(elm) {
   const ok = p => S.supported.has(p) && !S.dead.has(p);
-  const fast = FAST_PIDS.filter(p => S.supported.has(p));
+  // MAP is only needed every cycle when there is no MAF sensor
+  const fast = FAST_PIDS.filter(p => S.supported.has(p) && !(p === 0x0B && S.supported.has(0x10)));
   const med = MED_PIDS.filter(p => S.supported.has(p) && !fast.includes(p));
   const slow = [...S.supported].filter(p => PIDS[p] && !SPECIAL_PIDS.has(p) && !STATIC_PIDS.has(p) && !fast.includes(p) && !med.includes(p));
   let cycle = 0, mi = 0, si = 0, lastRender = 0;
@@ -237,8 +241,8 @@ const alertState = {};
 function checkAlerts(v) {
   const bar = $('#alertBar');
   let msg = '', cls = '';
-  if (v.coolant >= 108) { msg = `🔥 Engine overheating (${num(v.coolant)} °C). Pull over safely and switch off.`; }
-  else if (v.coolant >= 103) { msg = `🌡️ Engine running hot (${num(v.coolant)} °C). Watch the temperature.`; cls = 'warn'; }
+  if (v.coolant >= 110) { msg = `🔥 Engine overheating (${num(v.coolant)} °C). Pull over safely and switch off.`; }
+  else if (v.coolant >= 105) { msg = `🌡️ Engine running hot (${num(v.coolant)} °C). Watch the temperature.`; cls = 'warn'; }
   else if (v.rpm > 500 && v.volts && v.volts < 12.8) { msg = `🔋 Charging voltage low (${num(v.volts, 1)} V). Possible alternator fault.`; cls = 'warn'; }
   bar.className = msg ? 'show ' + cls : '';
   bar.textContent = msg;
@@ -279,7 +283,7 @@ const ARC = 2 * Math.PI * 48 * 0.75, CIRC = 2 * Math.PI * 48;
 const GAUGES = {
   rpm: { label: 'Engine RPM', unit: 'rpm', min: 0, max: 7000, warn: 4500, crit: 5800, dp: 0 },
   speed: { label: 'Speed', unit: 'km/h', min: 0, max: 200, dp: 0 },
-  coolant: { label: 'Coolant', unit: '°C', min: 40, max: 130, warn: 103, crit: 108, low: 70, dp: 0 },
+  coolant: { label: 'Coolant', unit: '°C', min: 40, max: 130, warn: 105, crit: 110, low: 70, dp: 0 },
   load: { label: 'Engine load', unit: '%', min: 0, max: 100, warn: 85, dp: 0 },
 };
 function initGauges() {
@@ -601,7 +605,7 @@ function renderCodes() {
 // ---------------------------------------------------------------- health
 let healthCache = null, lastHealth = 0;
 function computeHealth() {
-  healthCache = health.evaluate({ stored: S.dtc.stored, pending: S.dtc.pending, permanent: S.dtc.permanent, monitors: S.monitors, scanned: S.scanned, voltage: S.voltage, running: S.values.rpm > 400 });
+  healthCache = health.evaluate({ stored: S.dtc.stored, pending: S.dtc.pending, permanent: S.dtc.permanent, monitors: S.monitors, scanned: S.scanned });
   return healthCache;
 }
 function renderHealth() {
