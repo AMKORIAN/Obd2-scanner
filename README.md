@@ -1,34 +1,24 @@
-# Drivewell
+# Pulse OBD
 
-Drivewell is a local-first OBD-II dashboard for reading standard engine and emissions data from a serial ELM327 adapter. The interface is designed for phones and desktops, and scan history stays in that browser's local storage.
+A professional Bluetooth OBD-II scanner that runs in the browser. Built for a 2006 Toyota Kluger 3.3 V6 (3MZ-FE), and works with most petrol cars from 1996 onward.
 
-## Start Drivewell
+## Features
+- **Bluetooth LE connection** to ELM327-compatible adapters (Vgate, Veepeak, OBDLink CX, Konnwei, generic "OBDII" / "V-LINK"), using Web Bluetooth.
+- **Live data:** reads every Mode 01 PID your car supports (RPM, speed, load, coolant, fuel trims, O2/A/F sensors, MAF, MAP, timing, catalyst temps, voltage…), with search, categories, sparklines, a 4-channel live chart and CSV recording/export.
+- **Trouble codes:** stored (03), pending (07) and permanent (0A) codes, plain-English descriptions, likely causes, fixes and Kluger V6 tips, freeze frame (02) and readiness monitors.
+- **Clear codes** (04) with a confirmation sheet, an automatic rescan, and a "came back after clearing" flag so you know whether a repair worked.
+- **Engine health score** from fuel trims, idle quality, MAF airflow, cooling, charging voltage, catalyst activity, codes and readiness, with per-system scores and concrete suggestions.
+- **Driving coach:** a trip score (A+ to F) with a list of what you do wrong (harsh acceleration and braking, cold-engine revving, speeding, long idling, flooring it, labouring the engine, jerky inputs) and what you do well, plus trip history and trends.
+- **Extras:** automatic 0–100 km/h timer, voice coach, overheating and charging alerts, live fuel economy, a 3MZ-FE service planner (including the timing belt), an adapter terminal, keep-screen-awake while driving, and a **demo car** to try everything without the car.
 
-1. Install Node.js if it is not already available.
-2. On your computer, open a terminal in this folder and run `node serve.mjs`.
-3. Keep your phone and computer on the same Wi-Fi network. The terminal prints an address such as `http://192.168.1.20:8765`; open it in Safari on your iPhone for the dashboard and sample report.
-4. In Safari, tap **Share → Add to Home Screen** to keep the dashboard on your home screen.
+## Use it
+1. Host it over HTTPS (GitHub Pages works: Settings → Pages → Deploy from branch → `main` / root).
+2. **iPhone/iPad:** open the URL in **Bluefy** (Safari has no Web Bluetooth). **Android/PC:** Chrome or Edge.
+3. Plug in the adapter, turn the ignition ON, tap **Connect adapter**, pick the adapter (the Vgate iCar Pro 2S shows up as `IOS-Vlink`). Don't pair it in iOS Settings.
 
-The computer runs the local web server, so leave its terminal open while using Drivewell. If Windows asks whether Node.js can accept connections on your private network, allow access while on your home Wi-Fi. Press Ctrl+C in the terminal when finished. The local Wi-Fi address uses HTTP and is for the dashboard/sample report; the BLE browser API requires HTTPS.
+Add `?demo` to the URL to start the simulator straight away.
 
-## iPhone scanner support
+## Files
+`index.html`, `css/app.css`, `js/elm.js` (BLE + ELM327 protocol), `js/pids.js` (PID decoding), `js/dtc.js` (code database), `js/analysis.js` (health + driving), `js/sim.js` (demo car), `js/app.js` (UI). No build step and no dependencies.
 
-The Vgate iCar Pro 2S advertises as `IOS‑Vlink`. Drivewell now includes a Web Bluetooth connection for that BLE device. To scan on iPhone, open Drivewell from an **HTTPS** address in the Bluefy browser, tap **Scan my car**, and select `IOS‑Vlink`. Safari itself does not provide websites with Bluetooth access; Bluefy supplies Web Bluetooth and requires HTTPS. The local Wi-Fi HTTP address above cannot connect to the scanner. Host these static Drivewell files on an HTTPS site you control to use BLE from Bluefy. Scan history remains in that browser's local storage.
-
-The BLE connection uses the Vgate/ELM BLE GATT characteristics for notifications and commands. Adapter firmware variants may expose a different service, so a connection still needs confirmation against the physical scanner.
-
-For desktop serial access, open [http://localhost:8765](http://localhost:8765) on the computer running the server.
-
-## Adapter and vehicle notes
-
-- Supports serial ELM327-style adapters exposed as a Windows COM port, including many Bluetooth Classic adapters and USB adapters.
-- Bluetooth Low Energy adapters that use a vendor-specific GATT service and do not expose a serial port are not supported by this version.
-- Standard OBD-II engine and emissions services are read: stored, pending, and permanent trouble codes; readiness status; VIN where the vehicle provides it; and common live PIDs.
-- Some adapters use a serial speed other than 38400 baud. If the connection fails, check the adapter documentation and Windows COM port settings.
-- The scan only sends read commands. It does not erase codes or change vehicle settings.
-- This cannot scan every module. ABS, airbags, transmission, and other systems may need a vehicle-specific scan tool. A trouble code is a diagnostic lead, not a confirmed failed part.
-- Do not use live readings while driving. Park safely before connecting or operating the app.
-
-## Privacy
-
-Drivewell makes no third-party network requests. On your phone, the page is served directly from your computer over your home Wi-Fi. Scan summaries are saved in this browser's local storage. The sample report is illustrative and is clearly labeled in the interface.
+The health and driving scores are heuristics, not a replacement for a mechanic. Don't operate the phone while driving.
