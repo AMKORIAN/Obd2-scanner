@@ -2,7 +2,9 @@ import { BleTransport, ELM327, decodeDTC } from './elm.js';
 import { SimTransport } from './sim.js';
 import { PIDS, SIGNALS, STATIC_PIDS, SPECIAL_PIDS, FAST_PIDS, decodePid, parseMonitors } from './pids.js';
 import { describeDTC, SEVERITY_LABEL } from './dtc.js';
-import { DriveAnalyzer, HealthAnalyzer, EVENT_TYPES, fuelLph, fmtDur, grade } from './analysis.js';
+import { DriveAnalyzer, HealthAnalyzer, EVENT_TYPES, fuelLph, fmtDur } from './analysis.js';
+import * as db from './db.js';
+import { samplesCSV, toCSV, buildReport, makeZip, saveFile, fileStamp } from './export.js';
 
 // ---------------------------------------------------------------- utilities
 const $ = s => document.querySelector(s);
@@ -60,7 +62,7 @@ let wakeLock = null;
 function show(view) {
   S.view = view;
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
-  $$('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === view));
+  $$('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === (view === 'trip' ? 'drive' : view)));
   window.scrollTo({ top: 0 });
   renderAll(true);
 }
@@ -123,7 +125,8 @@ async function connect(demo) {
     S.voltage = await elm.readVoltage();
     if (S.voltage && !S.supported.has(0x42)) setValue('volts', S.voltage, Date.now());
     setStep('');
-    drive.reset(); health.reset();
+    health.reset();
+    startTrip();
     setStatus(demo ? 'demo on' : 'on', demo ? 'Demo' : 'Live');
     $('#welcome').hidden = true; $('#dashLive').hidden = false;
     buildLiveList();
@@ -148,14 +151,14 @@ async function connect(demo) {
 async function disconnect() {
   const t = S.transport;
   S.connected = false;
-  saveTrip(true);
+  endTrip(true);
   try { await t?.disconnect(); } catch { }
   afterDisconnect();
 }
 function onLost(elm) {
   if (S.elm !== elm || !S.connected) return;
   S.connected = false;
-  saveTrip(true);
+  endTrip(true);
   afterDisconnect();
   speak('Adapter disconnected', true);
   toast('Adapter disconnected');
@@ -221,6 +224,7 @@ async function pollLoop(elm) {
       }
       health.ingest(snap, now);
       for (const e of drive.ingest(snap, now)) onDriveEvent(e);
+      recordSample(now);
       checkAlerts(snap);
       if (S.logging) S.logRows.push({ t: now, ...Object.fromEntries(Object.entries(S.values).filter(([, v]) => typeof v === 'number')) });
       if (now - lastRender > 250) { lastRender = now; renderAll(); }
@@ -230,7 +234,7 @@ async function pollLoop(elm) {
   } catch (e) {
     console.warn('poll loop stopped', e);
     if (S.elm === elm && S.connected) {
-      S.connected = false; saveTrip(true); afterDisconnect();
+      S.connected = false; endTrip(true); afterDisconnect();
       toast('Lost contact with the adapter');
     }
   }
@@ -405,9 +409,15 @@ function buildLiveList() {
 }
 $('#pidSearch').addEventListener('input', e => { S.filter = e.target.value; buildLiveList(); });
 
+const EXTRA_META = {
+  fuelLph: { name: 'Fuel consumption (calculated)', short: 'Fuel flow', unit: 'L/h', dp: 2 },
+  economy: { name: 'Instant fuel economy (calculated)', short: 'Economy', unit: 'L/100km', dp: 1 },
+  volts: { name: 'Battery voltage', short: 'Voltage', unit: 'V', dp: 2 },
+};
 function sigMeta(k) {
-  return SIGNALS[k] || (S.liveSigs || []).find(s => s.k === k) || { name: k, unit: '', dp: 1 };
+  return SIGNALS[k] || EXTRA_META[k] || { name: k, unit: '', dp: 1 };
 }
+sigMeta.event = k => EVENT_TYPES[k]?.label || k;
 function renderLive() {
   $$('#pidList .prow').forEach(r => {
     const k = r.dataset.k, s = sigMeta(k), v = S.static[k] ?? S.values[k];
@@ -430,36 +440,65 @@ function spark(cv, h) {
   pts.forEach(([, v], i) => { const x = i / (pts.length - 1) * W, y = H - 4 - (v - mn) / (mx - mn) * (H - 8); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
   ctx.stroke();
 }
-function drawChart() {
-  const cv = $('#chart');
+// Draws several series on one canvas, each with its own scale. Returns legend HTML.
+function drawLines(cv, series, t0, t1, showLast) {
   const dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = cv.clientHeight;
-  if (!W) return;
-  if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  if (!W) return '';
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
   ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
   for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(0, H * i / 4); ctx.lineTo(W, H * i / 4); ctx.stroke(); }
-  const now = Date.now(), span = 120000;
+  const span = Math.max(1, t1 - t0);
   const legend = [];
-  S.chartSel.forEach((k, idx) => {
-    const h = (S.hist[k] || []).filter(([t]) => now - t < span);
+  for (const { k, pts, color } of series) {
     const s = sigMeta(k);
-    const color = CHART_COLORS[idx % 4];
-    legend.push(`<span style="--c:${color}">${esc(s.short || s.name)} <b>${num(S.values[k], s.dp ?? 1)}</b> ${esc(s.unit || '')}</span>`);
-    if (h.length < 2) return;
+    const h = pts.filter(([t]) => t >= t0 && t <= t1);
     let mn = Infinity, mx = -Infinity;
     for (const [, v] of h) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
+    const shown = showLast ? (h.length ? `${num(mn, s.dp ?? 1)}–${num(mx, s.dp ?? 1)}` : '–') : num(S.values[k], s.dp ?? 1);
+    legend.push(`<span style="--c:${color}">${esc(s.short || s.name)} <b>${shown}</b> ${esc(s.unit || '')}</span>`);
+    if (h.length < 2) continue;
     if (Number.isFinite(s.min) && Number.isFinite(s.max) && mx - mn < (s.max - s.min) * 0.05) { const c = (mx + mn) / 2, r = (s.max - s.min) * 0.05; mn = c - r; mx = c + r; }
     if (mx - mn < 1e-6) { mx += 1; mn -= 1; }
-    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
-    h.forEach(([t, v], i) => { const x = W - (now - t) / span * W, y = H - 8 - (v - mn) / (mx - mn) * (H - 16); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    const step = Math.max(1, Math.floor(h.length / (W * 1.5)));
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.beginPath();
+    let first = true;
+    for (let i = 0; i < h.length; i += step) {
+      const [t, v] = h[i];
+      const x = (t - t0) / span * W, y = H - 8 - (v - mn) / (mx - mn) * (H - 16);
+      first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false;
+    }
     ctx.stroke();
-  });
-  $('#legend').innerHTML = legend.join('');
+  }
+  return legend.join('');
+}
+function drawChart() {
+  const now = Date.now();
+  $('#legend').innerHTML = drawLines($('#chart'), S.chartSel.map((k, i) => ({ k, pts: S.hist[k] || [], color: CHART_COLORS[i % 4] })), now - 120000, now, false);
   $('#chartHint').style.display = S.chartSel.length ? 'none' : '';
 }
+$('#btnChartPng').addEventListener('click', () => {
+  const src = $('#chart');
+  if (!src.width) return toast('Open the chart first');
+  const pad = 40, out = document.createElement('canvas');
+  out.width = src.width; out.height = src.height + pad * 2;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#0b0f14'; ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(src, 0, pad);
+  const dpr = window.devicePixelRatio || 1;
+  ctx.font = `${13 * dpr}px -apple-system, Segoe UI, sans-serif`;
+  let x = 10 * dpr;
+  S.chartSel.forEach((k, i) => {
+    const m = sigMeta(k), label = `${m.short || m.name} ${num(S.values[k], m.dp ?? 1)} ${m.unit || ''}`;
+    ctx.fillStyle = CHART_COLORS[i % 4]; ctx.fillText(label, x, pad * 0.65); x += ctx.measureText(label).width + 18 * dpr;
+  });
+  ctx.fillStyle = '#8b9bb0';
+  ctx.fillText(`${settings.carName} · last 2 minutes · ${new Date().toLocaleString()}`, 10 * dpr, out.height - pad * 0.35);
+  out.toBlob(b => b && saveFile(b, `pulse-chart-${fileStamp(Date.now())}.png`), 'image/png');
+});
 $('#btnRecord').addEventListener('click', () => {
   S.logging = !S.logging;
   if (S.logging) { S.logRows = []; toast('Recording all sensor data…'); }
@@ -467,20 +506,10 @@ $('#btnRecord').addEventListener('click', () => {
   $('#recDot').classList.toggle('on', S.logging);
   $('#recDot').textContent = S.logging ? 'Stop' : '● Record';
 });
-$('#btnExport').addEventListener('click', async () => {
+$('#btnExport').addEventListener('click', () => {
   const rows = S.logRows.length ? S.logRows : histToRows();
   if (!rows.length) return toast('Nothing to export yet');
-  const keys = [...new Set(rows.flatMap(r => Object.keys(r)))].filter(k => k !== 't');
-  const header = ['time', ...keys.map(k => `${sigMeta(k).name || k}${sigMeta(k).unit ? ' (' + sigMeta(k).unit + ')' : ''}`)];
-  const csv = [header.map(h => `"${h.replace(/"/g, '""')}"`).join(','),
-  ...rows.map(r => [new Date(r.t).toISOString(), ...keys.map(k => Number.isFinite(r[k]) ? +r[k].toFixed(4) : '')].join(','))].join('\n');
-  const name = `pulse-obd-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`;
-  const file = new File([csv], name, { type: 'text/csv' });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'OBD log' }); return; } catch (e) { if (e.name === 'AbortError') return; }
-  }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  saveFile(new Blob([samplesCSV(rows.map(r => { const { t, ...v } = r; return { t, v }; }), sigMeta)], { type: 'text/csv' }), `pulse-live-${fileStamp(Date.now())}.csv`);
 });
 function histToRows() {
   const m = new Map();
@@ -512,6 +541,8 @@ async function scanCodes(silent) {
       S.freeze = fr;
     }
     S.scanned = true;
+    db.put('scans', { t: Date.now(), type: 'scan', demo: S.demo, stored: [...S.dtc.stored], pending: [...S.dtc.pending], permanent: [...S.dtc.permanent],
+      mil: !!(S.monitors && S.monitors.mil), freeze: S.freeze, monitors: S.monitors && S.monitors.monitors }).then(renderScanHistory).catch(dbFail);
     const n = S.dtc.stored.length + S.dtc.pending.length;
     if (!silent) toast(n ? `Found ${n} code${n > 1 ? 's' : ''}` : 'No trouble codes found 🎉');
     else if (S.dtc.stored.length) toast(`⚠️ ${S.dtc.stored.length} trouble code${S.dtc.stored.length > 1 ? 's' : ''} stored. See the Codes tab.`, 4000);
@@ -547,6 +578,8 @@ async function clearCodes() {
     await sleep(1500);
     await scanCodes(true);
     store.set('lastClear', { t: Date.now(), codes: before });
+    await db.put('scans', { t: Date.now() - 1, type: 'clear', demo: S.demo, stored: before, pending: [], permanent: [] }).catch(dbFail);
+    renderScanHistory();
     toast(S.dtc.stored.length ? 'Some codes came straight back. The fault is still active.' : '✅ Codes cleared. Drive normally and rescan later.', 4500);
   } catch (e) { toast('Clear failed: ' + e.message, 4000); }
   finally { btn.disabled = false; btn.textContent = 'Clear codes'; }
@@ -678,36 +711,301 @@ function renderDrive() {
     : `<div class="muted">${d.distKm > 1 ? 'Nothing to improve. Flawless so far! 🏆' : 'Nothing yet. Keep driving.'}</div>`;
   $('#goodList').innerHTML = d.good.length ? d.good.map(g => `<li>${esc(g)}</li>`).join('') : '<li class="muted">Drive at least 1 km to see this.</li>';
   $('#eventFeed').innerHTML = feed.length ? feed.map(f => `<div><span class="muted">${new Date(f.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span> · ${esc(f.txt)}</div>`).join('') : '<div class="muted">Events appear here as they happen.</div>';
-  const trips = store.get('trips', []);
-  $('#tripHistory').innerHTML = trips.length ? trips.slice(0, 20).map(t => `<div class="trip"><div class="gr" style="color:${scoreColor(t.score)}">${t.grade}</div>
-    <div><div><b>${num(t.distKm, 1)} km</b> · ${fmtDur(t.durS)}${t.economy ? ' · ' + num(t.economy, 1) + ' L/100km' : ''}</div><div class="small muted">${new Date(t.start).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}${t.demo ? ' · demo' : ''}</div></div>
-    <div class="small muted">${t.score}/100</div></div>`).join('') + trendLine(trips) : '<div class="muted">No saved trips yet.</div>';
+  renderTripHistory();
+}
+function renderTripHistory() {
+  const trips = tripsCache;
+  $('#tripHistory').innerHTML = trips.length ? trips.slice(0, 50).map(t => `<div class="trip" data-trip="${t.id}"><div class="gr" style="color:${Number.isFinite(t.score) ? scoreColor(t.score) : 'var(--muted)'}">${esc(t.grade || '–')}</div>
+    <div><div><b>${num(t.distKm, 1)} km</b> · ${fmtDur(t.durS || 0)}${t.economy ? ' · ' + num(t.economy, 1) + ' L/100km' : ''}</div><div class="small muted">${new Date(t.start).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}${t.demo ? ' · demo' : ''}${t.sampleCount ? ' · ' + fmtDur(t.sampleCount) + ' recorded' : ''}</div></div>
+    <div class="chev">›</div></div>`).join('') + trendLine(trips) + (trips.length > 50 ? `<div class="small muted" style="margin-top:8px">Showing the latest 50 of ${trips.length} trips. All of them are included in exports.</div>` : '')
+    : '<div class="muted">No saved trips yet. Trips are saved automatically when you disconnect or tap "Save trip & start new".</div>';
+  $$('#tripHistory .trip').forEach(el => el.addEventListener('click', () => openTrip(+el.dataset.trip)));
 }
 function verdict(s) {
   return s >= 93 ? 'Outstanding. Smooth, safe and efficient.' : s >= 85 ? 'Great driving with only minor things to polish.' : s >= 77 ? 'Good, with a few habits worth working on.' :
     s >= 68 ? 'Fair. Look at the list below.' : s >= 55 ? 'Aggressive driving is costing you fuel and wear.' : 'Very aggressive. Please ease off.';
 }
 function trendLine(trips) {
-  const real = trips.filter(t => t.distKm > 1).slice(0, 10);
-  if (real.length < 3) return '';
-  const recent = real.slice(0, 3).reduce((a, t) => a + t.score, 0) / 3;
-  const older = real.slice(3).reduce((a, t) => a + t.score, 0) / Math.max(1, real.length - 3);
+  const real = trips.filter(t => t.distKm > 1 && Number.isFinite(t.score)).slice(0, 10);
   if (real.length < 4) return '';
+  const recent = real.slice(0, 3).reduce((a, t) => a + t.score, 0) / 3;
+  const older = real.slice(3).reduce((a, t) => a + t.score, 0) / (real.length - 3);
   const diff = recent - older;
   return `<div class="small" style="margin-top:10px;color:${diff >= 0 ? 'var(--ok)' : 'var(--warn)'}">${diff >= 0 ? '📈' : '📉'} Your last 3 trips average ${Math.round(recent)}, ${Math.abs(Math.round(diff))} points ${diff >= 0 ? 'better' : 'worse'} than before.</div>`;
 }
-function saveTrip(silent) {
-  const d = drive.summary();
-  if (d.distKm < 0.3) return false;
-  const trips = store.get('trips', []);
-  trips.unshift({ ...d, issues: undefined, good: undefined, demo: S.demo, health: healthCache?.score });
-  store.set('trips', trips.slice(0, 100));
-  drive.reset(); feed.length = 0;
-  if (!silent) toast('Trip saved');
-  return true;
+
+// ---------------------------------------------------------------- trip recording (IndexedDB)
+const rec = { trip: null, buf: [], lastSample: 0, lastFlush: 0, lastCheckpoint: 0, count: 0, warned: false };
+let tripsCache = [];
+function dbFail(e) {
+  console.warn('storage error', e);
+  if (!rec.warned) { rec.warned = true; toast("Couldn't save data on this device. Is private browsing on?", 4500); }
 }
-$('#btnNewTrip').addEventListener('click', () => { if (!saveTrip()) { drive.reset(); feed.length = 0; toast('New trip started'); } renderDrive(); });
-window.addEventListener('pagehide', () => { if (S.connected) saveTrip(true); });
+async function loadTrips() {
+  try { tripsCache = (await db.getAll('trips')).filter(t => !t.active).sort((a, b) => b.start - a.start); }
+  catch (e) { dbFail(e); }
+}
+function startTrip() {
+  drive.reset(); feed.length = 0;
+  const now = Date.now();
+  rec.trip = { id: now, start: now, active: true, demo: S.demo, car: settings.carName, vin: S.vin, protocol: S.elm?.protocolName };
+  Object.assign(rec, { buf: [], count: 0, lastSample: 0, lastFlush: now, lastCheckpoint: now });
+  db.put('trips', rec.trip).catch(dbFail);
+}
+function recordSample(now) {
+  if (!rec.trip || now - rec.lastSample < 1000) return;
+  rec.lastSample = now;
+  const v = {};
+  for (const [k, x] of Object.entries(S.values)) if (typeof x === 'number' && Number.isFinite(x) && now - (S.vt[k] || 0) < 15000) v[k] = +x.toFixed(4);
+  rec.buf.push({ tripId: rec.trip.id, t: now, v });
+  rec.count++;
+  if (now - rec.lastFlush > 10000) flushSamples();
+  if (now - rec.lastCheckpoint > 30000) { rec.lastCheckpoint = now; db.put('trips', tripRecord(true)).catch(dbFail); }
+}
+function flushSamples() {
+  const b = rec.buf; rec.buf = []; rec.lastFlush = Date.now();
+  return db.putMany('samples', b).catch(dbFail);
+}
+function tripRecord(active) {
+  const d = drive.summary();
+  delete d.issues; delete d.good;
+  return {
+    ...rec.trip, ...d, active, end: Date.now(), events: drive.trip.events.slice(), sampleCount: rec.count,
+    codes: { stored: [...S.dtc.stored], pending: [...S.dtc.pending], permanent: [...S.dtc.permanent] },
+    health: healthCache && (S.connected || S.scanned) ? healthCache.score : null,
+    findings: healthCache ? healthCache.findings.filter(f => f.sev === 'crit' || f.sev === 'warn').map(f => f.title) : [],
+  };
+}
+async function endTrip(silent) {
+  if (!rec.trip) return false;
+  const r = tripRecord(false), id = rec.trip.id;
+  rec.trip = null;
+  const keep = r.distKm >= 0.05 || r.sampleCount >= 30;
+  const flushed = flushSamples();
+  try {
+    if (keep) await db.put('trips', r);
+    else { await flushed; await db.deleteTrip(id); }
+  } catch (e) { dbFail(e); }
+  drive.reset(); feed.length = 0;
+  await loadTrips();
+  if (!silent && keep) toast('Trip saved');
+  if (S.view === 'drive') renderDrive();
+  return keep;
+}
+$('#btnNewTrip').addEventListener('click', async () => {
+  const saved = await endTrip();
+  if (S.connected) startTrip();
+  if (!saved) toast('New trip started');
+  renderDrive();
+});
+window.addEventListener('pagehide', () => { if (rec.trip) endTrip(true); });
+
+// Finish trips left open by a closed tab, and move old trip summaries into the database.
+async function initStorage() {
+  try {
+    for (const t of await db.getAll('trips')) if (t.active) await db.put('trips', { ...t, active: false });
+    const old = store.get('trips', null);
+    if (old && old.length) {
+      await db.putMany('trips', old.map(t => ({ ...t, id: t.start, active: false, sampleCount: 0 })));
+      localStorage.removeItem('pulse.trips');
+    }
+  } catch (e) { dbFail(e); }
+  await loadTrips();
+  renderAll(true);
+  renderScanHistory();
+}
+
+// ---------------------------------------------------------------- trip detail
+const TV = { trip: null, samples: [], series: {}, sel: ['speed', 'rpm', 'coolant'] };
+async function openTrip(id) {
+  try {
+    TV.trip = await db.get('trips', id);
+    TV.samples = await db.samplesFor(id);
+  } catch (e) { dbFail(e); return; }
+  if (!TV.trip) return toast('Trip not found');
+  TV.series = {};
+  for (const s of TV.samples) for (const [k, v] of Object.entries(s.v)) (TV.series[k] ||= []).push([s.t, v]);
+  TV.sel = TV.sel.filter(k => TV.series[k]);
+  if (!TV.sel.length) TV.sel = ['speed', 'rpm', 'coolant'].filter(k => TV.series[k]);
+  show('trip');
+}
+function renderTrip() {
+  const t = TV.trip;
+  if (!t) return;
+  ring($('#tripRing'), Number.isFinite(t.score) ? t.score : NaN);
+  $('#tripDate').textContent = new Date(t.start).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) + (t.demo ? ' · demo' : '');
+  $('#tripGrade').textContent = Number.isFinite(t.score) ? `${t.grade} · ${t.score}/100` : '–';
+  $('#tripVerdict').textContent = Number.isFinite(t.score) ? verdict(t.score) : '';
+  const tiles = [
+    ['Distance', num(t.distKm, 1), 'km'], ['Time', fmtDur(t.durS || 0), ''], ['Avg speed', num(t.avgSpeed), 'km/h'],
+    ['Max speed', num(t.maxSpeed), 'km/h'], ['Fuel used', num(t.fuelL, 2), 'L'], ['Economy', t.economy ? num(t.economy, 1) : '–', 'L/100km'],
+    ['Idle time', num(t.idlePct), '%'], ['Eco zone', num(t.ecoPct), '%'], ['Max RPM', num(t.maxRpm), 'rpm'],
+    ['Engine health', Number.isFinite(t.health) ? t.health : '–', '/100'], ['0–100 km/h', t.best0100 ? t.best0100.toFixed(1) : '–', 's'], ['Samples', num(TV.samples.length), ''],
+  ];
+  $('#tripDetailTiles').innerHTML = tiles.map(([k, v, u]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}<small>${u}</small></div></div>`).join('');
+  const counts = Object.entries(t.counts || {}).sort((a, b) => EVENT_TYPES[b[0]].penalty * b[1] - EVENT_TYPES[a[0]].penalty * a[1]);
+  $('#tripIssues').innerHTML = counts.length ? counts.map(([k, n]) => { const e = EVENT_TYPES[k]; return `<div class="issue"><div class="em">${e.icon}</div><div style="flex:1"><div class="row nowrap"><b>${esc(e.label)}</b><span class="cnt">×${n}</span></div><div class="small muted" style="margin-top:3px">${esc(e.tip)}</div></div></div>`; }).join('')
+    : '<div class="muted">Nothing to improve on this trip. 🏆</div>';
+  const ev = t.events || [];
+  $('#tripEvents').innerHTML = ev.length ? ev.map(e => `<div><span class="muted">${new Date(e.t).toLocaleTimeString()}</span> · ${EVENT_TYPES[e.type]?.icon || ''} ${esc(EVENT_TYPES[e.type]?.label || e.type)}${Number.isFinite(e.value) ? ' · ' + (e.type.startsWith('harsh') ? Math.abs(e.value).toFixed(1) + ' m/s²' : num(e.value)) : ''}</div>`).join('') : '<div class="muted">No events.</div>';
+  const c = t.codes || {};
+  const codes = [...(c.stored || []).map(x => x + ' (stored)'), ...(c.pending || []).map(x => x + ' (pending)'), ...(c.permanent || []).map(x => x + ' (permanent)')];
+  $('#tripCodes').innerHTML = `<div class="kv"><div>Trouble codes</div><div>${esc(codes.join(', ') || 'None')}</div><div>Engine health</div><div>${Number.isFinite(t.health) ? t.health + '/100' : '–'}</div></div>` +
+    ((t.findings || []).length ? `<ul class="small" style="margin:10px 0 0;padding-left:18px;color:var(--muted)">${t.findings.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : '');
+  const keys = Object.keys(TV.series).filter(k => TV.series[k].length > 1).sort((a, b) => (sigMeta(a).name || a).localeCompare(sigMeta(b).name || b));
+  $('#tripChips').innerHTML = keys.map(k => `<div class="chip ${TV.sel.includes(k) ? 'active' : ''}" data-k="${k}">${esc(sigMeta(k).short || sigMeta(k).name || k)}</div>`).join('');
+  $$('#tripChips .chip').forEach(ch => ch.addEventListener('click', () => {
+    const k = ch.dataset.k, i = TV.sel.indexOf(k);
+    if (i >= 0) TV.sel.splice(i, 1); else { TV.sel.push(k); if (TV.sel.length > 4) TV.sel.shift(); }
+    renderTrip();
+  }));
+  $('#tripChartHint').textContent = keys.length ? 'Tap up to 4 sensors to chart them over the whole trip.' : 'No sensor recording stored for this trip (trips from before this update only kept a summary).';
+  drawTripChart();
+}
+function drawTripChart() {
+  const cv = $('#tripChart');
+  const s0 = TV.samples[0], s1 = TV.samples[TV.samples.length - 1];
+  const legend = drawLines(cv, TV.sel.map((k, i) => ({ k, pts: TV.series[k] || [], color: CHART_COLORS[i % 4] })), s0?.t, s1?.t, true);
+  $('#tripLegend').innerHTML = legend;
+}
+$('#btnTripBack').addEventListener('click', () => show('drive'));
+$('#btnTripDelete').addEventListener('click', async () => {
+  const go = await modal('<h2>Delete this trip?</h2><p>Its score, events and full sensor recording will be removed from this device. This can\'t be undone.</p>',
+    [{ label: 'Cancel', value: false }, { label: 'Delete trip', cls: 'danger', value: true }]);
+  if (!go) return;
+  await db.deleteTrip(TV.trip.id).catch(dbFail);
+  await loadTrips();
+  toast('Trip deleted');
+  show('drive');
+});
+$('#btnTripCsv').addEventListener('click', () => {
+  if (!TV.samples.length) return toast('This trip has no sensor recording');
+  saveFile(new Blob([samplesCSV(TV.samples, sigMeta)], { type: 'text/csv' }), `pulse-trip-${fileStamp(TV.trip.start)}.csv`);
+});
+$('#btnTripReport').addEventListener('click', async () => {
+  const html = buildReport({ ...(await reportBase()), trips: [TV.trip], tripSamples: { [TV.trip.id]: TV.samples }, live: null });
+  saveFile(new Blob([html], { type: 'text/html' }), `pulse-trip-report-${fileStamp(TV.trip.start)}.html`);
+});
+
+// ---------------------------------------------------------------- scan history
+async function renderScanHistory() {
+  let scans = [];
+  try { scans = (await db.getAll('scans')).sort((a, b) => b.t - a.t); } catch { return; }
+  $('#scanHistory').innerHTML = scans.length ? scans.slice(0, 30).map(s => `<div class="scan"><div class="muted">${new Date(s.t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</div>
+    <div>${s.type === 'clear' ? `🧹 Cleared ${esc((s.stored || []).join(', ') || 'codes')}` : (s.stored.length || s.pending.length || s.permanent.length) ?
+      [s.stored.length ? `<b>${esc(s.stored.join(', '))}</b>` : '', s.pending.length ? `${esc(s.pending.join(', '))} pending` : '', s.permanent.length ? `${esc(s.permanent.join(', '))} permanent` : ''].filter(Boolean).join(' · ') : '✅ No codes'}${s.demo ? ' <span class="muted">(demo)</span>' : ''}</div></div>`).join('')
+    : '<div class="muted small">Every scan and clear is saved here.</div>';
+}
+async function codesCSV() {
+  const scans = (await db.getAll('scans')).sort((a, b) => a.t - b.t);
+  const rows = [];
+  for (const s of scans) {
+    const add = (code, type) => { const d = describeDTC(code); rows.push([new Date(s.t).toLocaleString(), s.type, s.demo ? 'yes' : '', code, type, d.title, SEVERITY_LABEL[d.severity], d.fix]); };
+    if (s.type === 'clear') (s.stored || []).forEach(c => add(c, 'cleared'));
+    else {
+      s.stored.forEach(c => add(c, 'stored')); s.pending.forEach(c => add(c, 'pending')); s.permanent.forEach(c => add(c, 'permanent'));
+      if (!s.stored.length && !s.pending.length && !s.permanent.length) rows.push([new Date(s.t).toLocaleString(), s.type, s.demo ? 'yes' : '', '', 'none', 'No codes', '', '']);
+    }
+  }
+  return toCSV(['Date', 'Action', 'Demo', 'Code', 'Type', 'Description', 'Priority', 'Suggested fix'], rows);
+}
+$('#btnCodesCsv').addEventListener('click', async () => {
+  try { saveFile(new Blob([await codesCSV()], { type: 'text/csv' }), `pulse-codes-${fileStamp(Date.now())}.csv`); } catch (e) { dbFail(e); }
+});
+
+// ---------------------------------------------------------------- export / backup
+async function reportBase() {
+  const scans = (await db.getAll('scans').catch(() => [])).sort((a, b) => b.t - a.t);
+  return {
+    vehicle: { name: settings.carName, vin: S.vin, protocol: S.elm?.protocolName },
+    health: (S.connected || S.scanned) ? computeHealth() : null,
+    dtc: { current: S.scanned ? S.dtc : null, scanned: S.scanned, describe: describeDTC },
+    scans, meta: sigMeta, liveKeys: S.chartSel,
+  };
+}
+async function gatherAll() {
+  if (rec.trip) { await flushSamples(); await db.put('trips', tripRecord(true)).catch(dbFail); }
+  const trips = (await db.getAll('trips')).sort((a, b) => b.start - a.start);
+  const samples = {};
+  for (const t of trips) samples[t.id] = await db.samplesFor(t.id);
+  return { trips, samples };
+}
+function liveSeries() { const o = {}; for (const [k, h] of Object.entries(S.hist)) if (h.length > 1) o[k] = h; return o; }
+async function makeReport(trips, samples) {
+  const recent = trips.slice(0, 25);
+  return buildReport({ ...(await reportBase()), trips, tripSamples: Object.fromEntries(recent.map(t => [t.id, samples[t.id]])), live: liveSeries() });
+}
+async function backupJSON(trips, samples) {
+  return JSON.stringify({
+    app: 'pulse-obd', version: 1, exported: new Date().toISOString(),
+    settings, maint, best0100: store.get('best0100', null), lastClear: store.get('lastClear', null),
+    trips, samples: Object.values(samples).flat(), scans: await db.getAll('scans'),
+  });
+}
+async function busy(btn, fn) {
+  const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…';
+  try { await fn(); } catch (e) { console.error(e); toast('Export failed: ' + e.message, 4000); }
+  finally { btn.disabled = false; btn.textContent = label; }
+}
+$('#btnExportAll').addEventListener('click', e => busy(e.target, async () => {
+  const { trips, samples } = await gatherAll();
+  const files = [{ name: 'report.html', data: await makeReport(trips, samples) }];
+  files.push({ name: 'trips-summary.csv', data: toCSV(['Start', 'End', 'Demo', 'Distance (km)', 'Duration (s)', 'Score', 'Grade', 'Avg speed (km/h)', 'Max speed (km/h)', 'Fuel used (L)', 'Economy (L/100km)', 'Idle %', 'Max RPM', 'Engine health', 'Events', 'Codes'],
+    trips.map(t => [new Date(t.start).toLocaleString(), t.end ? new Date(t.end).toLocaleString() : '', t.demo ? 'yes' : '', t.distKm, t.durS, t.score, t.grade, t.avgSpeed, t.maxSpeed, t.fuelL, t.economy, t.idlePct, t.maxRpm, t.health,
+      Object.entries(t.counts || {}).map(([k, n]) => `${EVENT_TYPES[k]?.label || k} x${n}`).join('; '), [...(t.codes?.stored || []), ...(t.codes?.pending || [])].join(' ')])) });
+  for (const t of trips) if (samples[t.id]?.length) files.push({ name: `trips/${fileStamp(t.start)}${t.demo ? '-demo' : ''}.csv`, data: samplesCSV(samples[t.id], sigMeta) });
+  files.push({ name: 'codes-history.csv', data: await codesCSV() });
+  const live = histToRows();
+  if (live.length) files.push({ name: 'live-session.csv', data: samplesCSV(live.map(r => { const { t, ...v } = r; return { t, v }; }), sigMeta) });
+  files.push({ name: 'backup.json', data: await backupJSON(trips, samples) });
+  await saveFile(makeZip(files), `pulse-obd-export-${fileStamp(Date.now())}.zip`);
+}));
+$('#btnReport').addEventListener('click', e => busy(e.target, async () => {
+  const { trips, samples } = await gatherAll();
+  await saveFile(new Blob([await makeReport(trips, samples)], { type: 'text/html' }), `pulse-obd-report-${fileStamp(Date.now())}.html`);
+}));
+$('#btnBackup').addEventListener('click', e => busy(e.target, async () => {
+  const { trips, samples } = await gatherAll();
+  await saveFile(new Blob([await backupJSON(trips, samples)], { type: 'application/json' }), `pulse-obd-backup-${fileStamp(Date.now())}.json`);
+}));
+$('#btnImport').addEventListener('click', () => $('#importFile').click());
+$('#importFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (data.app !== 'pulse-obd') throw new Error('This is not a Pulse OBD backup file');
+    const have = new Set((await db.getAll('trips')).map(t => t.id));
+    const newTrips = (data.trips || []).filter(t => !have.has(t.id));
+    const ids = new Set(newTrips.map(t => t.id));
+    await db.putMany('trips', newTrips.map(t => ({ ...t, active: false })));
+    const smp = (data.samples || []).filter(s => ids.has(s.tripId));
+    for (let i = 0; i < smp.length; i += 5000) await db.putMany('samples', smp.slice(i, i + 5000));
+    await db.putMany('scans', data.scans || []);
+    if (data.maint && !maint.odo) { Object.assign(maint, data.maint); store.set('maint', maint); }
+    if (data.best0100 && !store.get('best0100', null)) store.set('best0100', data.best0100);
+    await loadTrips(); renderScanHistory(); renderMore();
+    toast(`Restored ${newTrips.length} trip${newTrips.length === 1 ? '' : 's'} and the code history`);
+  } catch (err) { toast('Restore failed: ' + err.message, 4500); }
+});
+$('#btnWipe').addEventListener('click', async () => {
+  const go = await modal('<h2>Delete all recorded data?</h2><p>This removes every trip, all sensor recordings and the code history from this device. Settings and the service planner stay. Export a backup first if you want to keep anything. This can\'t be undone.</p>',
+    [{ label: 'Cancel', value: false }, { label: 'Delete everything', cls: 'danger', value: true }]);
+  if (!go) return;
+  try {
+    await db.clearAll();
+    if (rec.trip) { rec.trip.id = Date.now(); rec.buf = []; rec.count = 0; db.put('trips', rec.trip).catch(dbFail); }
+  } catch (e) { dbFail(e); }
+  store.set('best0100', null); localStorage.removeItem('pulse.lastClear');
+  await loadTrips(); renderScanHistory(); renderMore();
+  toast('All recorded data deleted');
+});
+async function renderDataStats() {
+  try {
+    const [nt, ns, nc] = await Promise.all([db.count('trips'), db.count('samples'), db.count('scans')]);
+    $('#dataStats').textContent = `${nt} trip${nt === 1 ? '' : 's'} · ${num(ns)} sensor snapshots (${fmtDur(ns)} of recording) · ${nc} code scan${nc === 1 ? '' : 's'} saved on this device.`;
+  } catch { $('#dataStats').textContent = 'Storage is not available in this browser, so trips cannot be saved.'; }
+}
 
 // ---------------------------------------------------------------- more / settings
 function renderMore() {
@@ -721,6 +1019,7 @@ function renderMore() {
   ].filter(([, v]) => v !== undefined && v !== null && v !== '');
   $('#vehInfo').innerHTML = rows.map(([k, v]) => `<div>${esc(k)}</div><div class="mono" style="font-size:13px">${esc(v)}</div>`).join('');
   renderTerm();
+  renderDataStats();
 }
 $('#setSpeed').value = settings.speedLimit;
 $('#setVoice').checked = settings.voice;
@@ -753,11 +1052,13 @@ function renderAll(force) {
   else if (S.view === 'health') { renderHealth(); if (force) renderMaint(); }
   else if (S.view === 'drive') renderDrive();
   else if (S.view === 'more' && force) renderMore();
+  else if (S.view === 'trip' && force) renderTrip();
   if (force) { const n = S.dtc.stored.length + S.dtc.pending.length; $('#codesBadge').textContent = n; $('#codesBadge').classList.toggle('show', n > 0); }
 }
 
 initGauges();
 renderAll(true);
+initStorage();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 if (new URLSearchParams(location.search).has('demo')) connect(true);
-window.__pulse = { S, drive, health };
+window.__pulse = { S, drive, health, rec, db };
