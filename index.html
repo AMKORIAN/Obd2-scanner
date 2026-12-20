@@ -67,6 +67,7 @@
     <div class="card">
       <div class="row nowrap"><h2>Live chart</h2><div class="spacer"></div>
         <button class="btn sm ghost" id="btnRecord"><span class="rec" id="recDot">● Record</span></button>
+        <button class="btn sm ghost" id="btnChartPng">Save image</button>
         <button class="btn sm ghost" id="btnExport">Export CSV</button></div>
       <canvas id="chart"></canvas>
       <div class="legend" id="legend"></div>
@@ -92,6 +93,27 @@
     <div class="card" id="freezeBox"><div class="muted small">A snapshot of the sensors at the moment a code was stored. It appears here after a scan.</div></div>
     <h3>Readiness monitors</h3>
     <div class="card" id="monBox"><div class="muted small">Self-tests the ECU runs. They must be complete for an emissions test. They appear here after a scan.</div></div>
+    <h3 class="row nowrap"><span style="flex:1">Scan history</span><button class="btn sm ghost" id="btnCodesCsv" style="text-transform:none;letter-spacing:0">Export CSV</button></h3>
+    <div class="card" id="scanHistory"><div class="muted small">Every scan and clear is saved here.</div></div>
+  </section>
+
+  <!-- TRIP DETAIL -->
+  <section class="view" id="view-trip">
+    <div class="row nowrap" style="margin-bottom:12px"><button class="btn sm ghost" id="btnTripBack">‹ Trips</button><div class="spacer"></div>
+      <button class="btn sm ghost" id="btnTripCsv">CSV</button><button class="btn sm ghost" id="btnTripReport">Report</button></div>
+    <div class="card"><div class="score-hero"><svg class="ring" id="tripRing" viewBox="0 0 60 60"></svg>
+      <div class="meta"><div class="small muted" id="tripDate"></div><div class="g" id="tripGrade">–</div><div class="small muted" id="tripVerdict"></div></div></div></div>
+    <div class="tiles" id="tripDetailTiles"></div>
+    <h3>Sensor recording</h3>
+    <div class="card"><canvas id="tripChart" style="width:100%;height:220px;display:block"></canvas><div class="legend" id="tripLegend"></div>
+      <div class="chips" id="tripChips"></div><div class="small muted" id="tripChartHint">Tap up to 4 sensors to chart them.</div></div>
+    <h3>Things to improve</h3>
+    <div class="card" id="tripIssues"></div>
+    <h3>Events</h3>
+    <div class="card feed" id="tripEvents"></div>
+    <h3>Codes and health at the end of the trip</h3>
+    <div class="card" id="tripCodes"></div>
+    <button class="btn danger block" id="btnTripDelete" style="margin-top:18px">Delete this trip</button>
   </section>
 
   <!-- HEALTH -->
@@ -140,6 +162,19 @@
       <div class="setting"><div>Voice coach<div class="small muted">Spoken alerts for overheating, harsh driving and more</div></div><label class="switch"><input type="checkbox" id="setVoice"><span></span></label></div>
       <div class="setting"><div>Keep screen awake<div class="small muted">While connected</div></div><label class="switch"><input type="checkbox" id="setWake"><span></span></label></div>
       <div class="setting"><div>Vehicle name</div><input type="text" id="setCar" style="width:190px"></div>
+    </div>
+    <h3>Your data</h3>
+    <div class="card">
+      <div class="small muted" id="dataStats">Every trip is recorded on this device, with all sensor readings once a second.</div>
+      <div class="grid g2" style="margin-top:12px">
+        <button class="btn primary" id="btnExportAll" style="grid-column:1/-1">Export everything (.zip)</button>
+        <button class="btn ghost" id="btnReport">Report with charts</button>
+        <button class="btn ghost" id="btnBackup">Backup (.json)</button>
+        <button class="btn ghost" id="btnImport">Restore backup</button>
+        <button class="btn danger" id="btnWipe">Delete all data</button>
+      </div>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+      <div class="small muted" style="margin-top:10px">The ZIP holds an HTML report with charts of every trip, a CSV of each trip's sensor data, the trouble-code history, your live session and a full backup you can restore later.</div>
     </div>
     <h3>Adapter terminal</h3>
     <div class="card">
