@@ -6,6 +6,7 @@ import { DriveAnalyzer, HealthAnalyzer, EVENT_TYPES, fuelLph, fmtDur } from './a
 import * as db from './db.js';
 import { samplesCSV, toCSV, buildReport, makeZip, saveFile, fileStamp } from './export.js';
 
+export const APP_VERSION = '1.4 (Bluefy fix)';
 // ---------------------------------------------------------------- utilities
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -142,10 +143,11 @@ async function connect(demo) {
     console.error('connect failed', e);
     termLog('CONNECT', 'FAILED: ' + errText(e) + (t.layout ? ' [' + t.layout + ']' : ''));
     if (e && (e.name === 'NotFoundError' || /cancel/i.test(e.message || ''))) toast('No adapter selected');
-    else await modal(`<h2>Couldn't connect</h2><p>${esc(errText(e))}</p><ul>
+    else await modal(`<h2>Couldn't connect</h2><p>${esc(errText(e))}</p><p class="small">App version ${APP_VERSION}</p><ul>
       <li>Make sure the ignition is ON.</li><li>Unplug the adapter for 5 s and plug it back in.</li>
       <li>Close every other tab or app that uses the adapter (other OBD apps, the old Kluger reader page in Bluefy). It accepts only one connection at a time.</li>
       <li>On iPhone, if the adapter shows under Settings → Bluetooth → My Devices, tap ⓘ → Forget This Device, then connect only from this page.</li>
+      <li>If the app is open on another phone or computer, close that tab or turn off its Bluetooth. A computer that's still connected blocks the phone.</li>
       <li>Fully close Bluefy (swipe it away) and open it again.</li></ul>`, [{ label: 'OK', cls: 'primary' }]);
   } finally {
     $('#btnConnect2').disabled = $('#btnDemo').disabled = false;
@@ -1014,6 +1016,7 @@ async function renderDataStats() {
 // ---------------------------------------------------------------- more / settings
 function renderMore() {
   const rows = [
+    ['App version', APP_VERSION],
     ['Status', S.connected ? (S.demo ? 'Demo car' : 'Connected') : 'Not connected'],
     ['Adapter', S.transport?.name], ['Bluetooth link', S.transport?.layout], ['Adapter firmware', S.elm?.version],
     ['Protocol', S.elm?.protocolName], ['VIN', S.vin], ['Calibration ID', S.cal],
