@@ -2,22 +2,42 @@
 // Works with Web Bluetooth in Bluefy (iPhone/iPad), Chrome/Edge (Android, desktop).
 import { hex2 } from './pids.js';
 
-// GATT services used by common BLE OBD-II adapters (Vgate, Veepeak, OBDLink CX,
-// Konnwei, generic "OBDII"/"V-LINK" clones, etc.)
-export const BLE_SERVICES = [
-  0xfff0, 0xffe0, 0x18f0, 0xffb0, 0xfee0, 0xae30, 0xbeef,
-  'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
-  '0000fff0-0000-1000-8000-00805f9b34fb',
-  '49535343-fe7d-4ae5-8fa9-9fafd205e455',
-  '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+// GATT layouts used by BLE OBD-II adapters. UUIDs are written out in full: Bluefy (iOS)
+// does not accept numeric 16-bit UUIDs reliably.
+const full = n => `0000${n.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb`;
+export const ADAPTER_LAYOUTS = [
+  { name: 'Vgate / generic 18F0', svc: full(0x18f0), rx: full(0x2af0), tx: full(0x2af1) },
+  { name: 'Vgate iCar Pro', svc: 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', rx: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f', tx: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f' },
+  { name: 'FFF0 serial', svc: full(0xfff0), rx: full(0xfff1), tx: full(0xfff2) },
+  { name: 'FFE0 serial', svc: full(0xffe0), rx: full(0xffe1), tx: full(0xffe1) },
+  { name: 'Nordic UART', svc: '6e400001-b5a3-f393-e0a9-e50e24dcca9e', rx: '6e400003-b5a3-f393-e0a9-e50e24dcca9e', tx: '6e400002-b5a3-f393-e0a9-e50e24dcca9e' },
+  { name: 'Microchip serial', svc: '49535343-fe7d-4ae5-8fa9-9fafd205e455' },
 ];
+export const BLE_SERVICES = ADAPTER_LAYOUTS.map(l => l.svc);
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Bluefy and some browsers reject with plain numbers or strings instead of Error objects.
+export const errText = e => {
+  if (!e) return 'unknown error';
+  if (typeof e === 'string' || typeof e === 'number') return 'Bluetooth error ' + e;
+  if (e.message && !/^\d+$/.test(e.message)) return e.message;
+  return `Bluetooth error ${e.message || e.code || ''} ${e.name && e.name !== 'Error' ? '(' + e.name + ')' : ''}`.trim();
+};
 
 export class BleTransport {
-  constructor() { this.onData = null; this.onDisconnect = null; this.name = 'OBD adapter'; }
+  constructor() { this.onData = null; this.onDisconnect = null; this.name = 'OBD adapter'; this.layout = ''; }
 
   static available() { return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
+
+  async _step(label, fn) {
+    try { return await fn(); }
+    catch (e) {
+      if (e && e.name === 'NotFoundError') throw e;
+      const err = new Error(`${errText(e)} (while ${label})`);
+      err.cause = e;
+      throw err;
+    }
+  }
 
   async connect() {
     if (!BleTransport.available()) {
@@ -26,38 +46,48 @@ export class BleTransport {
     this.device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
     this.name = this.device.name || 'OBD adapter';
     this.device.addEventListener('gattserverdisconnected', () => this.onDisconnect && this.onDisconnect());
-    this.server = await this.device.gatt.connect();
+    this.server = await this._step('connecting to the adapter', () => this.device.gatt.connect());
+    await sleep(300); // iOS needs a moment before service discovery
 
-    let services = [];
-    try { services = await this.server.getPrimaryServices(); } catch { /* some stacks need explicit UUIDs */ }
-    if (!services.length) {
-      for (const s of BLE_SERVICES) {
-        try { services.push(await this.server.getPrimaryService(s)); } catch { /* not present */ }
-      }
+    // 1) Known adapter layouts, by exact UUID
+    for (const l of ADAPTER_LAYOUTS) {
+      let svc;
+      try { svc = await this.server.getPrimaryService(l.svc); } catch { continue; }
+      try {
+        if (l.rx) {
+          this.rx = await svc.getCharacteristic(l.rx);
+          this.tx = await svc.getCharacteristic(l.tx);
+        } else {
+          const chars = await svc.getCharacteristics();
+          this.rx = chars.find(c => c.properties.notify || c.properties.indicate);
+          this.tx = chars.find(c => c.properties.writeWithoutResponse || c.properties.write);
+        }
+      } catch { this.rx = this.tx = null; }
+      if (this.rx && this.tx) { this.layout = l.name; break; }
+      this.rx = this.tx = null;
     }
-    // Try the best-known OBD services first, in BLE_SERVICES order.
-    const rank = s => {
-      const i = BLE_SERVICES.findIndex(u => { try { return BluetoothUUID.getService(u) === s.uuid; } catch { return false; } });
-      return i < 0 ? 99 : i;
-    };
-    services.sort((a, b) => rank(a) - rank(b));
-    for (const svc of services) {
-      let chars;
-      try { chars = await svc.getCharacteristics(); } catch { continue; }
-      const rx = chars.find(c => c.properties.notify || c.properties.indicate);
-      const tx = chars.find(c => c.properties.writeWithoutResponse || c.properties.write);
-      if (rx && tx) { this.rx = rx; this.tx = tx; break; }
+    // 2) Anything else that looks like a serial port
+    if (!this.rx) {
+      let services = [];
+      try { services = await this.server.getPrimaryServices(); } catch { }
+      for (const svc of services) {
+        let chars;
+        try { chars = await svc.getCharacteristics(); } catch { continue; }
+        const rx = chars.find(c => c.properties.notify || c.properties.indicate);
+        const tx = chars.find(c => c.properties.writeWithoutResponse || c.properties.write);
+        if (rx && tx) { this.rx = rx; this.tx = tx; this.layout = 'service ' + svc.uuid; break; }
+      }
     }
     if (!this.rx) {
       try { this.device.gatt.disconnect(); } catch { }
       throw new Error('Connected, but this device does not expose an OBD serial service. Make sure you picked the OBD adapter (often named OBDII, V-LINK, IOS-Vlink, Vgate or OBDBLE). Classic Bluetooth-only adapters do not work in web browsers.');
     }
-    await this.rx.startNotifications();
     const dec = new TextDecoder();
     this.rx.addEventListener('characteristicvaluechanged', e => {
       const v = e.target.value;
-      this.onData && this.onData(dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      if (v) this.onData && this.onData(dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
     });
+    await this._step('turning on adapter notifications', () => this.rx.startNotifications());
   }
 
   async write(str) {
@@ -65,12 +95,12 @@ export class BleTransport {
     for (let i = 0; i < bytes.length; i += 20) {
       const chunk = bytes.slice(i, i + 20);
       if (this.tx.properties.writeWithoutResponse && this.tx.writeValueWithoutResponse) await this.tx.writeValueWithoutResponse(chunk);
-      else if (this.tx.writeValueWithResponse) await this.tx.writeValueWithResponse(chunk);
+      else if (this.tx.properties.write && this.tx.writeValueWithResponse) await this.tx.writeValueWithResponse(chunk);
       else await this.tx.writeValue(chunk);
     }
   }
 
-  async disconnect() { try { this.device && this.device.gatt.disconnect(); } catch { } }
+  async disconnect() { try { this.device && this.device.gatt.connected && this.device.gatt.disconnect(); } catch { } }
 }
 
 const ERR_RE = /NO DATA|UNABLE TO CONNECT|CAN ERROR|BUS ERROR|BUS BUSY|BUS INIT:\s*\.*ERROR|STOPPED|FB ERROR|DATA ERROR|BUFFER FULL|LV RESET|ACT ALERT|<RX ERROR|^\?$|^ERROR/m;
@@ -136,7 +166,7 @@ export class ELM327 {
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => { this.pending = null; this.stale = true; reject(new Error('Timeout waiting for ' + cmd)); }, timeout);
         this.pending = { resolve, timer };
-        this.t.write(cmd + '\r').catch(e => { clearTimeout(timer); this.pending = null; reject(e); });
+        this.t.write(cmd + '\r').catch(e => { clearTimeout(timer); this.pending = null; reject(new Error(errText(e) + ' (while sending ' + cmd + ')')); });
       });
     };
     const runClean = () => run().then(raw => {

@@ -1,4 +1,4 @@
-import { BleTransport, ELM327, decodeDTC } from './elm.js';
+import { BleTransport, ELM327, decodeDTC, errText } from './elm.js';
 import { SimTransport } from './sim.js';
 import { PIDS, SIGNALS, STATIC_PIDS, SPECIAL_PIDS, FAST_PIDS, decodePid, parseMonitors } from './pids.js';
 import { describeDTC, SEVERITY_LABEL } from './dtc.js';
@@ -132,17 +132,21 @@ async function connect(demo) {
     buildLiveList();
     requestWake();
     toast(`Connected to ${t.name} · ${S.supported.size} PIDs`);
+    if (t.layout) termLog('CONNECT', `${t.name} via ${t.layout}`);
     pollLoop(elm);
     scanCodes(true);
   } catch (e) {
     try { await t.disconnect(); } catch { }
     S.connected = false;
     setStatus('', 'Offline'); setStep('');
-    if (e && (e.name === 'NotFoundError' || /cancel/i.test(e.message))) toast('No adapter selected');
-    else await modal(`<h2>Couldn't connect</h2><p>${esc(e.message || e)}</p><ul>
+    console.error('connect failed', e);
+    termLog('CONNECT', 'FAILED: ' + errText(e) + (t.layout ? ' [' + t.layout + ']' : ''));
+    if (e && (e.name === 'NotFoundError' || /cancel/i.test(e.message || ''))) toast('No adapter selected');
+    else await modal(`<h2>Couldn't connect</h2><p>${esc(errText(e))}</p><ul>
       <li>Make sure the ignition is ON.</li><li>Unplug the adapter for 5 s and plug it back in.</li>
-      <li>Close other OBD apps. The adapter accepts only one connection at a time.</li>
-      <li>Don't pair it in iOS Settings. Connect only from this page.</li></ul>`, [{ label: 'OK', cls: 'primary' }]);
+      <li>Close every other tab or app that uses the adapter (other OBD apps, the old Kluger reader page in Bluefy). It accepts only one connection at a time.</li>
+      <li>On iPhone, if the adapter shows under Settings → Bluetooth → My Devices, tap ⓘ → Forget This Device, then connect only from this page.</li>
+      <li>Fully close Bluefy (swipe it away) and open it again.</li></ul>`, [{ label: 'OK', cls: 'primary' }]);
   } finally {
     $('#btnConnect2').disabled = $('#btnDemo').disabled = false;
   }
@@ -1011,7 +1015,7 @@ async function renderDataStats() {
 function renderMore() {
   const rows = [
     ['Status', S.connected ? (S.demo ? 'Demo car' : 'Connected') : 'Not connected'],
-    ['Adapter', S.transport?.name], ['Adapter firmware', S.elm?.version],
+    ['Adapter', S.transport?.name], ['Bluetooth link', S.transport?.layout], ['Adapter firmware', S.elm?.version],
     ['Protocol', S.elm?.protocolName], ['VIN', S.vin], ['Calibration ID', S.cal],
     ['OBD standard', S.static.obdstd], ['Fuel type', S.static.fuelType], ['O2 sensors', S.static.o2present],
     ['Supported PIDs', S.supported.size ? S.supported.size : null],
