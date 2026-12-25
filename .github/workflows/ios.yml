@@ -1,0 +1,13 @@
+name: Kluger Drive iOS
+on:
+  push:
+    branches: [kluger-drive-ios]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ls /Applications | grep Xcode; xcodebuild -version; xcrun simctl list devices available | grep iPhone; xcrun simctl list runtimes
+      - run: swift ios/scripts/probe.swift
