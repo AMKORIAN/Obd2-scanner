@@ -1,0 +1,308 @@
+import SwiftUI
+
+struct CarAlert: Identifiable, Equatable {
+    let id = UUID(); let title: String, detail: String, symbol: String, critical: Bool
+}
+
+/// Owns the adapter connection and turns raw readings into gauges, trips, codes and a health score.
+@MainActor @Observable final class OBDManager {
+    enum State: Equatable { case off, scanning, connecting(String), waiting(String), live, failed(String) }
+
+    private(set) var state: State = .off
+    private(set) var readings = Readings()
+    private(set) var supported: Set<Int> = []
+    private(set) var faults = FaultState()
+    private(set) var health: HealthReport?
+    private(set) var trip = TripSummary()
+    private(set) var history: [String: [Double]] = [:]
+    private(set) var found: [FoundAdapter] = []
+    private(set) var adapterName = ""
+    private(set) var vin: String?
+    private(set) var protocolName = ""
+    private(set) var isDemo = false
+    private(set) var isScanningCodes = false
+    private(set) var log: [String] = []
+    private(set) var readsPerSecond = 0.0
+    var alert: CarAlert?
+    var codeError: String?
+
+    @ObservationIgnored var onSpeak: ((String) -> Void)?
+    @ObservationIgnored var onEngineOff: (() -> Void)?
+    @ObservationIgnored let trips: TripStore
+    @ObservationIgnored private let settings: Settings
+    @ObservationIgnored private var elm: ELM327?
+    @ObservationIgnored private var transport: OBDTransport?
+    @ObservationIgnored private lazy var ble: BLETransport = makeBLE()
+    @ObservationIgnored private var poll: Task<Void, Never>?
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var drive = DriveAnalyzer()
+    @ObservationIgnored private var healthModel = HealthAnalyzer()
+    @ObservationIgnored private var alerted: [String: Date] = [:]
+    @ObservationIgnored private var engineOffSince: Date?
+    @ObservationIgnored private var lastLitres = 0.0
+    @ObservationIgnored private var userStopped = false
+
+    init(settings: Settings, trips: TripStore) { self.settings = settings; self.trips = trips }
+
+    var isLive: Bool { state == .live }
+    var engineRunning: Bool { isLive && (readings["rpm"] ?? 0) > 300 }
+    var simulator: SimTransport? { transport as? SimTransport }
+    func value(_ k: String) -> Double? { readings[k] }
+
+    /// Battery voltage: from the engine computer when it reports one, otherwise from the adapter's own meter.
+    var volts: Double? { readings["volts"] }
+
+    var fuelPercent: Double? {
+        if let f = readings["fuelLevel"] { return f }
+        return settings.tankLitres.map { $0 / Kluger.tankLitres * 100 }
+    }
+    var fuelIsEstimate: Bool { readings["fuelLevel"] == nil }
+    var rangeKm: Double? { fuelPercent.map { $0 / 100 * Kluger.tankLitres / max(6, settings.economy) * 100 } }
+    var litresPer100: Double? {
+        guard let l = Kluger.litresPerHour(readings), let s = readings["speed"], s > 5 else { return nil }
+        return min(40, l / s * 100)
+    }
+
+    var statusText: String {
+        switch state {
+        case .off: "Not connected"
+        case .scanning: "Looking for your adapter"
+        case .connecting(let s), .waiting(let s), .failed(let s): s
+        case .live: isDemo ? "Demo car" : "Connected"
+        }
+    }
+
+    // MARK: Connecting
+
+    private var remembered: UUID? {
+        get { UserDefaults.standard.string(forKey: "adapter").flatMap(UUID.init) }
+        set { UserDefaults.standard.set(newValue?.uuidString, forKey: "adapter") }
+    }
+    var hasRememberedAdapter: Bool { UserDefaults.standard.string(forKey: "adapter") != nil }
+
+    private func makeBLE() -> BLETransport {
+        let b = BLETransport()
+        b.onLog = { [weak self] in self?.note($0) }
+        b.onFound = { [weak self] list in
+            guard let self, self.state == .scanning else { return }
+            self.found = list
+            // One obvious adapter and nothing remembered: just connect to it.
+            if let best = list.first, best.likely, list.filter(\.likely).count == 1 { self.pick(best) }
+        }
+        return b
+    }
+
+    private func note(_ s: String) {
+        log.append("\(Date().formatted(date: .omitted, time: .standard))  \(s)")
+        if log.count > 200 { log.removeFirst(50) }
+    }
+    var fullLog: String { (log + ["", "Adapter commands:"] + (elm?.log ?? []).map { "\($0.0) → \($0.1.replacingOccurrences(of: "\n", with: " / "))" }).joined(separator: "\n") }
+
+    /// Called at launch. Only reconnects to an adapter that was used before.
+    func resume() { if settings.autoConnect, let id = remembered, state == .off, !userStopped { ble.target = id; open(ble, demo: false) } }
+
+    func connect() {
+        userStopped = false
+        stop(silent: true)
+        if let id = remembered { ble.target = id; open(ble, demo: false); return }
+        state = .scanning; found = []
+        Task {
+            do { try await ble.scan() } catch { state = .failed(error.localizedDescription) }
+            try? await Task.sleep(for: .seconds(20))
+            if state == .scanning, found.isEmpty { ble.stopScan(); state = .failed("No adapter found. Plug it in, turn the ignition on and try again.") }
+        }
+    }
+
+    func pick(_ a: FoundAdapter) { remembered = a.id; ble.target = a.id; open(ble, demo: false) }
+    func forgetAdapter() { remembered = nil; disconnect() }
+    func startDemo() { userStopped = false; stop(silent: true); open(SimTransport(), demo: true) }
+
+    func disconnect() { userStopped = true; stop(silent: false) }
+
+    private func stop(silent: Bool) {
+        retry?.cancel(); poll?.cancel()
+        finishTrip()
+        elm?.close(); elm = nil
+        let t = transport; transport = nil
+        t?.onDisconnect = nil; t?.disconnect()
+        ble.stopScan()
+        isDemo = false; readings = Readings(); history = [:]; supported = []; faults = FaultState(); health = nil
+        if !silent { state = .off }
+    }
+
+    private func open(_ t: OBDTransport, demo: Bool) {
+        retry?.cancel(); poll?.cancel()
+        transport = t; isDemo = demo
+        state = .connecting("Connecting")
+        poll = Task { [weak self] in await self?.session(t) }
+    }
+
+    private func session(_ t: OBDTransport) async {
+        do {
+            try await t.connect()
+            let e = ELM327(t)
+            elm = e
+            t.onDisconnect = { [weak self, weak e] in e?.close(); self?.dropped() }
+            try await e.start { state = .connecting($0) }
+            adapterName = t.name; protocolName = e.protocolName
+            note("Car answered over \(e.protocolName)")
+            supported = try await e.supported()
+            vin = await e.info(2)
+            var r = Readings()
+            for p in PIDTable.staticPIDs where supported.contains(p) { if let d = try await e.query(1, p).first { PIDTable.decode(p, d, into: &r) } }
+            readings = r
+            drive = DriveAnalyzer(); healthModel = HealthAnalyzer(); trip = TripSummary(); lastLitres = 0; engineOffSince = nil
+            trips.begin()
+            state = .live
+            await scanCodes()
+            try await pollLoop(e)
+        } catch {
+            guard !Task.isCancelled else { return }
+            note(error.localizedDescription)
+            elm?.close(); elm = nil
+            t.onDisconnect = nil; t.disconnect()
+            finishTrip()
+            state = .waiting(error.localizedDescription)
+            scheduleRetry()
+        }
+    }
+
+    private func dropped() {
+        guard !userStopped else { return }
+        poll?.cancel()
+        elm = nil
+        finishTrip()
+        readings = Readings()
+        onEngineOff?()
+        state = .waiting("The adapter disconnected")
+        scheduleRetry()
+    }
+
+    /// Keeps trying quietly, so the app picks the car up when the ignition comes on.
+    private func scheduleRetry() {
+        guard settings.autoConnect, !isDemo, remembered != nil else { return }
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled, let self, !self.userStopped else { return }
+            // Trying from the background would keep waking the adapter while the car is parked.
+            while UIApplication.shared.applicationState != .active {
+                try? await Task.sleep(for: .seconds(15))
+                if Task.isCancelled { return }
+            }
+            self.open(self.ble, demo: false)
+        }
+    }
+
+    // MARK: Polling
+
+    private func pollLoop(_ e: ELM327) async throws {
+        let fast = PIDTable.fastPIDs.filter { supported.contains($0) && !($0 == 0x0B && supported.contains(0x10)) }
+        let medium = PIDTable.mediumPIDs.filter { supported.contains($0) }
+        let slow = supported.filter { p in PIDTable.definitions[p] != nil && !PIDTable.specialPIDs.contains(p) && !PIDTable.staticPIDs.contains(p)
+            && !fast.contains(p) && !medium.contains(p) }.sorted()
+        guard !fast.isEmpty else { throw OBDError("The car connected but shares no live data.") }
+        var mi = 0, si = 0, cycle = 0, misses = 0, reads = 0
+        var windowStart = Date(), lastVolts = Date.distantPast, lastHealth = Date.distantPast
+        while !Task.isCancelled {
+            var list = fast
+            if !medium.isEmpty { list.append(medium[mi % medium.count]); mi += 1 }
+            if !slow.isEmpty { list.append(slow[si % slow.count]); si += 1 }
+            var r = readings, got = false
+            for p in list {
+                if Task.isCancelled { return }
+                do {
+                    if let d = try await e.query(1, p).first { PIDTable.decode(p, d, into: &r); got = true; reads += 1 }
+                } catch { if e.closed { throw error } }
+            }
+            misses = got ? 0 : misses + 1
+            if misses > 6 { throw OBDError("The ignition looks off. I'll reconnect when the car is on.") }
+            if !supported.contains(0x42), Date().timeIntervalSince(lastVolts) > 5 {
+                lastVolts = Date()
+                if let u = await e.voltage() { r.numbers["volts"] = u }
+            }
+            if Task.isCancelled { return }
+            readings = r
+            process()
+            cycle += 1
+            if cycle % 5 == 0 { record() }
+            if Date().timeIntervalSince(lastHealth) > 2 { lastHealth = Date(); health = healthModel.evaluate(faults) }
+            let span = Date().timeIntervalSince(windowStart)
+            if span > 2 { readsPerSecond = Double(reads) / span; reads = 0; windowStart = Date() }
+        }
+    }
+
+    private func record() {
+        for (k, v) in readings.numbers { history[k, default: []].append(v); if history[k]!.count > 120 { history[k]!.removeFirst(20) } }
+    }
+
+    private func process() {
+        let now = Date(), t = now.timeIntervalSince1970
+        drive.speedLimit = settings.speedLimit
+        healthModel.ingest(readings, at: t)
+        for o in drive.ingest(readings, at: t) {
+            switch o {
+            case .event(let e):
+                trips.mark(e)
+                if settings.driveCoach { onSpeak?(e.label) }
+            case .zeroTo100(let s): show("0–100 in \(s.formatted(.number.precision(.fractionLength(1)))) seconds", "Saved with this trip.", "stopwatch.fill", false, key: "launch")
+            }
+        }
+        trip = drive.trip
+        trips.sample(readings, trip: trip)
+
+        let used = trip.litres - lastLitres
+        if used > 0.05, !isDemo {
+            lastLitres = trip.litres
+            if readings["fuelLevel"] == nil, let l = settings.tankLitres { settings.tankLitres = max(0, l - used) }
+            if let e = trip.economy, trip.km > 5 { settings.economy += (e - settings.economy) * 0.02 }
+        }
+
+        if let c = readings["coolant"], c >= 108 { show("Engine is running hot", "Coolant is \(Int(c)) °C. Stop somewhere safe and let it cool.", "thermometer.high", true, key: "hot", every: 120) }
+        if let u = volts, engineRunning, trip.duration > 60, u < 12.8 { show("Battery isn't charging", "\(u.formatted(.number.precision(.fractionLength(1)))) volts with the engine running.", "bolt.trianglebadge.exclamationmark.fill", true, key: "volts", every: 600) }
+        if let f = fuelPercent, f < 14 { show("Fuel is getting low", rangeKm.map { "About \(Int($0)) km left." } ?? "", "fuelpump.fill", false, key: "fuel", every: 3600) }
+
+        if (readings["rpm"] ?? 0) < 300 {
+            if engineOffSince == nil { engineOffSince = now }
+            if let s = engineOffSince, now.timeIntervalSince(s) > 60, trip.km > 0.2 {
+                finishTrip(); onEngineOff?()
+                drive = DriveAnalyzer(); trip = TripSummary(); lastLitres = 0; trips.begin()
+            }
+        } else { engineOffSince = nil }
+    }
+
+    private func finishTrip() { trips.finish(drive.trip, demo: isDemo); drive = DriveAnalyzer(); trip = TripSummary() }
+
+    private func show(_ title: String, _ detail: String, _ symbol: String, _ critical: Bool, key: String, every: Double = 5) {
+        if let l = alerted[key], Date().timeIntervalSince(l) < every { return }
+        alerted[key] = Date()
+        alert = CarAlert(title: title, detail: detail, symbol: symbol, critical: critical)
+        onSpeak?(title + ". " + detail)
+    }
+
+    // MARK: Trouble codes
+
+    func scanCodes() async {
+        guard let e = elm, !isScanningCodes else { return }
+        isScanningCodes = true; codeError = nil
+        defer { isScanningCodes = false }
+        do {
+            var f = FaultState()
+            f.stored = try await e.readDTCs(3)
+            f.pending = (try? await e.readDTCs(7)) ?? []
+            f.permanent = (try? await e.readDTCs(0x0A)) ?? []
+            if let d = try await e.query(1, 1).first { f.monitors = MonitorStatus(d) }
+            f.scannedAt = Date()
+            faults = f
+            health = healthModel.evaluate(f)
+        } catch { codeError = error.localizedDescription }
+    }
+
+    func clearCodes() async {
+        guard let e = elm else { return }
+        do {
+            guard try await e.clearDTCs() else { codeError = "The car refused. Turn the engine off, leave the ignition on, and try again."; return }
+            healthModel = HealthAnalyzer()
+            await scanCodes()
+        } catch { codeError = error.localizedDescription }
+    }
+}

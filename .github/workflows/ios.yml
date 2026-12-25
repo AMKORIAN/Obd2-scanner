@@ -2,12 +2,30 @@ name: Kluger Drive iOS
 on:
   push:
     branches: [kluger-drive-ios]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
 permissions:
   contents: read
 jobs:
   build:
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - run: ls /Applications | grep Xcode; xcodebuild -version; xcrun simctl list devices available | grep iPhone; xcrun simctl list runtimes
-      - run: swift ios/scripts/probe.swift
+      - name: Core checks
+        run: |
+          swiftc -swift-version 5 ios/KlugerDrive/Core/*.swift ios/tests/main.swift -o /tmp/checks
+          /tmp/checks ios/KlugerDrive/Resources/dtc.json
+      - name: Build for the simulator
+        if: always()
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/KlugerDrive.xcodeproj -scheme KlugerDrive -configuration Debug -sdk iphonesimulator -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning: (var|unre|call)|BUILD|\*\*" | sort -u
+      - name: Build for a real iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/KlugerDrive.xcodeproj -scheme KlugerDrive -configuration Release -sdk iphoneos -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD" | sort -u
+      - name: Screenshots
+        run: ios/scripts/shots.sh /tmp/dd/Build/Products/Debug-iphonesimulator/KlugerDrive.app /tmp/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: /tmp/shots }

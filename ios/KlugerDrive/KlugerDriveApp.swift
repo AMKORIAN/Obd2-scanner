@@ -1,0 +1,38 @@
+import SwiftUI
+
+@main struct KlugerDriveApp: App {
+    @State private var app = AppModel()
+    var body: some Scene {
+        WindowGroup {
+            Shell().environment(app).onAppear {
+                app.start()
+                #if DEBUG
+                Preview.apply(app)
+                #endif
+            }
+        }
+    }
+}
+
+#if DEBUG
+/// Launch arguments used by the automated screenshot run, e.g. `-demo -screen maps`.
+@MainActor enum Preview {
+    static func apply(_ app: AppModel) {
+        let a = ProcessInfo.processInfo.arguments
+        func value(_ k: String) -> String? { a.firstIndex(of: k).flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }
+        if a.contains("-land"), let w = UIApplication.shared.connectedScenes.first as? UIWindowScene { w.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
+        if a.contains("-demo") { app.obd.startDemo(); app.music.useDemo() }
+        if let v = value("-look") { app.settings.appearance = v == "day" ? .day : .night }
+        if let v = value("-wall").flatMap(Wallpaper.init) { app.settings.wallpaper = v }
+        if let s = value("-screen").flatMap(Screen.init) { app.booting = false; app.screen = s }
+        if let t = value("-tab") { app.carTab = CarTab.allCases.first { $0.rawValue.lowercased() == t } ?? .gauges }
+        if let q = value("-say") { Task { try? await Task.sleep(for: .seconds(4)); app.voice.run(q) } }
+        if let q = value("-drive") {
+            Task {
+                try? await Task.sleep(for: .seconds(4))
+                if let p = await app.nav.bestMatch(q) { await app.nav.choose(p); if !a.contains("-choose") { app.nav.start(preview: true) } }
+            }
+        }
+    }
+}
+#endif
