@@ -280,14 +280,9 @@ struct CarAlert: Identifiable, Equatable {
         var windowStart = Date(), lastVolts = Date.distantPast, lastHealth = Date.distantPast
         while !Task.isCancelled {
             var list = fast
-            if calm {
-                list = fast.filter { PIDTable.calmFast.contains($0) } + PIDTable.calmWatch.filter { supported.contains($0) }
-                if list.isEmpty { list = fast }
-                if cycle % 4 == 0 { let rest = (medium + slow + fast).filter { !list.contains($0) }; if !rest.isEmpty { list.append(rest[si % rest.count]); si += 1 } }
-            } else {
-                if !medium.isEmpty { list.append(medium[mi % medium.count]); mi += 1 }
-                if !slow.isEmpty { list.append(slow[si % slow.count]); si += 1 }
-            }
+            // Coolant, voltage, fuel trims and the fuel system take turns here, so warnings and averages stay sound.
+            if !medium.isEmpty { list.append(medium[mi % medium.count]); mi += 1 }
+            if !slow.isEmpty, !calm || cycle % 5 == 0 { list.append(slow[si % slow.count]); si += 1 }
             var r = readings, got = false
             let began = Date()
             for p in list {
