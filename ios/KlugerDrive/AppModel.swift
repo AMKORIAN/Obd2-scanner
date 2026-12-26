@@ -78,7 +78,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     func open(_ s: Screen) {
         withAnimation(.spring(duration: 0.38, bounce: 0.12)) { screen = s }
         guard s != .dashboard, s != .grid, s != .headup else { return }
-        if !recents.contains(s) { recents = Array(([s] + recents).prefix(3)) }
+        if !recents.contains(s) { recents = Array(([s] + recents.filter { $0 != .music }).prefix(2)) + [.music] }   // Music keeps its place.
     }
     func openCar(_ t: CarTab) { carTab = t; open(.kluger) }
 

@@ -68,7 +68,7 @@ struct DriveMap: View {
     private func track(quick: Bool = false) {
         guard following, let l = app.location.location else { return }
         let nav = app.nav, v = max(0, l.speed)
-        let distance = nav.isDriving ? (compact ? 900 : 620) + v * 26 : 1500 + v * 30
+        let distance = nav.isDriving ? (compact ? 1000 : 900) + v * 32 : 1500 + v * 30
         // Straight down while driving: tilted, tall buildings hide the route just after a turn.
         let cam = MapCamera(centerCoordinate: nav.snapped ?? l.coordinate, distance: distance, heading: flat ? 0 : heading, pitch: flat || nav.isDriving ? 0 : 42)
         if !placed || quick { placed = true; withAnimation(.easeInOut(duration: placed ? 0.6 : 0)) { camera = .camera(cam) } }
@@ -103,8 +103,8 @@ struct MapsView: View {
         GeometryReader { g in
             let side = min(330, g.size.width * 0.44)
             ZStack(alignment: .topLeading) {
-                DriveMap(insets: tall ? EdgeInsets(top: nav.isDriving ? 190 : 0, leading: 0, bottom: nav.isDriving ? 70 : g.size.height * 0.42, trailing: 0)
-                         : EdgeInsets(top: nav.isDriving ? 90 : 0, leading: side + 14, bottom: 0, trailing: 0), following: $following, satellite: satellite, flat: flat)
+                DriveMap(insets: tall ? EdgeInsets(top: nav.isDriving ? 300 : 0, leading: 0, bottom: nav.isDriving ? 70 : g.size.height * 0.42, trailing: 0)
+                         : EdgeInsets(top: nav.isDriving ? 120 : 0, leading: side + 14, bottom: 0, trailing: 0), following: $following, satellite: satellite, flat: flat)
                     .ignoresSafeArea(edges: tall ? .top : [.top, .bottom, .trailing])
                 if nav.isDriving || nav.phase == .arrived { driving(g.size, side) } else {
                     VStack(spacing: 0) {
