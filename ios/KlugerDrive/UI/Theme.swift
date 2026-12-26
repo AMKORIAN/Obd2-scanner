@@ -58,7 +58,7 @@ enum Paint: String, Codable, CaseIterable, Identifiable {
 struct Panel: ViewModifier {
     @Environment(\.palette) private var c
     var radius: CGFloat
-    func body(content: Content) -> some View { content.background(c.panel, in: .rect(cornerRadius: radius, style: .continuous)) }
+    func body(content: Content) -> some View { content.background(c.panel).clipShape(.rect(cornerRadius: radius, style: .continuous)) }
 }
 extension View { func panel(_ r: CGFloat = 18) -> some View { modifier(Panel(radius: r)) } }
 

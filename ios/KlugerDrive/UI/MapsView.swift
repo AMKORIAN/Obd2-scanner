@@ -69,7 +69,8 @@ struct DriveMap: View {
         guard following, let l = app.location.location else { return }
         let nav = app.nav, v = max(0, l.speed)
         let distance = nav.isDriving ? (compact ? 900 : 620) + v * 26 : 1500 + v * 30
-        let cam = MapCamera(centerCoordinate: nav.snapped ?? l.coordinate, distance: distance, heading: flat ? 0 : heading, pitch: flat ? 0 : nav.isDriving ? 58 : 42)
+        // Straight down while driving: tilted, tall buildings hide the route just after a turn.
+        let cam = MapCamera(centerCoordinate: nav.snapped ?? l.coordinate, distance: distance, heading: flat ? 0 : heading, pitch: flat || nav.isDriving ? 0 : 42)
         if !placed || quick { placed = true; withAnimation(.easeInOut(duration: placed ? 0.6 : 0)) { camera = .camera(cam) } }
         else { withAnimation(.linear(duration: 1.05)) { camera = .camera(cam) } }
     }
@@ -120,7 +121,7 @@ struct MapsView: View {
     private var controls: some View {
         VStack(spacing: 0) {
             mapButton(following ? "location.fill" : "location", "Centre on the car", following) { following = true }
-            mapButton(flat ? "view.3d" : "view.2d", flat ? "3D view" : "Flat view", false) { flat.toggle() }
+            mapButton(app.nav.isDriving ? (flat ? "location.north.line" : "location.north.line.fill") : flat ? "view.3d" : "view.2d", app.nav.isDriving ? (flat ? "Turn the map with the car" : "Keep north up") : flat ? "3D view" : "Flat view", false) { flat.toggle() }
             mapButton(satellite ? "map" : "globe.asia.australia.fill", satellite ? "Standard map" : "Satellite", false) { satellite.toggle() }
             mapButton(app.settings.voiceGuidance ? "speaker.wave.2.fill" : "speaker.slash.fill", "Spoken directions", false) { app.settings.voiceGuidance.toggle(); if !app.settings.voiceGuidance { app.speaker.stop() } }
         }.panel(16)

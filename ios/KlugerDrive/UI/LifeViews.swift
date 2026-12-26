@@ -88,7 +88,7 @@ struct SpotifySetup: View {
                 Text("One-time setup. It needs Spotify Premium and the Spotify app on this iPhone.").foregroundStyle(c.dim)
                 step(1, "On Spotify's developer site, log in and create an app. Tick iOS.")
                 step(2, "Paste in this redirect address and bundle ID.")
-                HStack(spacing: 8) { copy(SpotifyRemote.redirect); copy("app.klugerdrive.ios") }.padding(.leading, 34)
+                VStack(alignment: .leading, spacing: 8) { copy(SpotifyRemote.redirect); copy(Bundle.main.bundleIdentifier ?? "app.klugerdrive.ios") }.padding(.leading, 34)
                 step(3, "Copy the Client ID it gives you and paste it here.")
                 HStack(spacing: 8) {
                     TextField("Client ID", text: $id).autocorrectionDisabled().textInputAutocapitalization(.never).font(.system(size: 16, design: .monospaced)).padding(.horizontal, 13).frame(height: 46).background(c.raised, in: .rect(cornerRadius: 10, style: .continuous))
@@ -350,7 +350,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Text("Trips, contacts and calendar stay on this phone. Searches and routes go to Apple Maps, and a rounded position goes to Open-Meteo for the weather. Health and driving scores are guides, not a mechanic's inspection.").font(.system(size: 14)).foregroundStyle(c.dim)
+                Text("Trips, contacts and calendar stay on this phone. Searches and routes go to Apple Maps, and a rounded position goes to Open-Meteo for the weather. If you use Spotify, song requests go to Spotify. Health and driving scores are guides, not a mechanic's inspection.").font(.system(size: 14)).foregroundStyle(c.dim)
             }.font(.system(size: 17)).foregroundStyle(c.ink).padding(16)
         }.scrollDismissesKeyboard(.immediately).panel().padding(10)
     }
