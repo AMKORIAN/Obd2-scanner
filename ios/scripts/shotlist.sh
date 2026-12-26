@@ -42,3 +42,4 @@ shot receipt 18 $L -screen fuel -tab spending -look night -receipt
 shot fuel-setup 8 -land -screen fuel -look night
 shot history 20 $L -screen kluger -tab health -look night -history
 shot history-off 8 -land -screen kluger -tab health -look day -history
+shot hot 14 $L -hot

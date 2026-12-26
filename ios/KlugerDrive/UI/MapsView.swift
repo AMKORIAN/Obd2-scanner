@@ -16,6 +16,7 @@ struct CarPuck: View {
 struct DriveMap: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
+    @Environment(\.calm) private var calm
     @Environment(\.tall) private var tall
     var insets = EdgeInsets()
     @Binding var following: Bool
@@ -52,6 +53,7 @@ struct DriveMap: View {
         .onChange(of: app.location.location) { track() }
         .onChange(of: following) { if following { track(quick: true) } }
         .onChange(of: flat) { track(quick: true) }
+        .onChange(of: calm) { track(quick: true) }
         .onChange(of: zoomSteps) { a, b in step(closer: b > a) }
         .onChange(of: nav.phase) { _, p in phaseChanged(p) }
         .onChange(of: nav.routes) { if nav.phase == .choosing { showRoute() } }
@@ -70,6 +72,7 @@ struct DriveMap: View {
 
     private var style: MapStyle {
         let driving = app.nav.isDriving
+        if calm { return .standard(elevation: .flat, pointsOfInterest: driving ? .including([.gasStation, .parking, .hospital, .police]) : .all, showsTraffic: false) }
         if satellite { return .hybrid(elevation: driving ? .flat : .realistic, showsTraffic: true) }
         return .standard(elevation: driving ? .flat : .realistic, pointsOfInterest: driving ? .including([.gasStation, .parking, .hospital, .police]) : .all, showsTraffic: true)
     }
@@ -137,10 +140,11 @@ struct DriveMap: View {
         let nav = app.nav
         aimed = distance(l) * zoom
         // Straight down while driving: tilted, tall buildings hide the route just after a turn.
-        let cam = MapCamera(centerCoordinate: nav.snapped ?? l.coordinate, distance: aimed, heading: flat ? 0 : heading, pitch: flat || nav.isDriving ? 0 : 42)
+        let cam = MapCamera(centerCoordinate: nav.snapped ?? l.coordinate, distance: aimed, heading: flat ? 0 : heading, pitch: flat || calm || nav.isDriving ? 0 : 42)
         if !placed { placed = true; camera = .camera(cam) }
         else if quick { withAnimation(.easeInOut(duration: 0.5)) { camera = .camera(cam) } }
-        else { withAnimation(.linear(duration: 1.05)) { camera = .camera(cam) } }
+        // On a hot phone the map moves in short steps, so it can rest in between.
+        else { withAnimation(calm ? .easeInOut(duration: 0.3) : .linear(duration: 1.05)) { camera = .camera(cam) } }
     }
     /// A pinch changes how close the map follows. A drag stops it following, to look around.
     private func moved(_ cam: MapCamera) {

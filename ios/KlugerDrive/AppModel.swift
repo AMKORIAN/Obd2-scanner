@@ -33,6 +33,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     let voice = VoiceAssistant()
     let speaker = Speaker()
     let fuel = FuelService()
+    let heat = HeatMonitor()
 
     var screen = Screen.dashboard
     var carTab = CarTab.gauges
@@ -66,6 +67,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         voice.onSpeak = { [weak self] in self?.speaker.say($0, always: true) }
         voice.onMicrophone = { [weak self] on in if on { self?.speaker.stop() }; self?.speaker.hold = on }
         voice.onCommand = { [weak self] in await self?.handle($0) ?? "" }
+        heat.onChange = { [weak self] in self?.eased($0) }
         location.onUpdate = { [weak self] l in self?.moved(l) }
     }
 
@@ -94,6 +96,18 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         if ok, settings.voiceGuidance { speaker.say("Parking spot saved.") }
         obd.alert = ok ? CarAlert(title: "Parking spot saved", detail: "", symbol: "parkingsign.circle", critical: false)
             : CarAlert(title: "Parking spot not saved", detail: "Your iPhone couldn't get an accurate position just now. \(nav.parked == nil ? "Try again outside." : "The last spot is still saved.")", symbol: "location.slash", critical: false)
+    }
+
+    /// One short notice when the phone gets hot. Going back to normal needs none.
+    private func eased(_ calm: Bool) {
+        obd.calm = calm
+        guard calm else { return }
+        Task {
+            // A warning about the car matters more, so let it be seen first.
+            for _ in 0..<12 where obd.alert?.critical == true { try? await Task.sleep(for: .seconds(5)) }
+            guard heat.calm, obd.alert?.critical != true else { return }
+            obd.alert = CarAlert(title: "Your iPhone is hot", detail: "The map is simpler until it cools. Directions, speed and warnings still work.", symbol: "thermometer.sun", critical: false)
+        }
     }
 
     // MARK: Odometer
@@ -136,7 +150,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     func start() {
         UIApplication.shared.isIdleTimerDisabled = true
-        location.start(); contacts.start(); calendar.start(); obd.resume()
+        location.start(); contacts.start(); calendar.start(); heat.start(); obd.resume()
         Task {
             // Spotify may need the screen for a second, and only an app that's fully open can hand over to it.
             // Siri can also wake the app without showing it, and that shouldn't start the music.

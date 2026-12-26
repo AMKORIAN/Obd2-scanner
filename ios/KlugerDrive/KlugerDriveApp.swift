@@ -32,6 +32,7 @@ import SwiftUI
         if let s = value("-screen").flatMap(Screen.init) { app.booting = false; app.screen = s }
         if let t = value("-tab") { app.carTab = CarTab.allCases.first { $0.rawValue.lowercased() == t } ?? .gauges }
         if let t = value("-tab").flatMap({ v in FuelTab.allCases.first { $0.rawValue.lowercased() == v } }) { app.fuelTab = t }
+        if a.contains("-hot") { app.heat.pretend = .serious }
         if a.contains("-history") {
             app.trips.pretend = (0..<14).map { i in
                 let x = Double(i), wobble = sin(x * 2.3)

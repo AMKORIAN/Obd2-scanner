@@ -3,6 +3,7 @@ import SwiftUI
 /// The Kluger itself, standing on a glossy floor. Its wheels turn with the real car's speed.
 struct CarStage: View {
     @Environment(\.palette) private var c
+    @Environment(\.calm) private var calm
     let paint: Paint; var speed = 0.0; var lights = false
     @State private var spin = Spin()
 
@@ -23,7 +24,7 @@ struct CarStage: View {
             let w: Double = Self.width * k, h: Double = (Self.height + Self.floor) * k
             ZStack {
                 if lights { headlights(k) }
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: speed < 1)) { t in
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: speed < 1 || calm)) { t in
                     let a = spin.turn(t.date, speed)
                     ZStack(alignment: .top) {
                         if c.night { reflection(k, a) } else { shadow(k) }

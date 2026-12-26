@@ -34,6 +34,8 @@ struct CarAlert: Identifiable, Equatable {
     @ObservationIgnored private(set) var tripRunning = false
     /// Called when the car reports its own odometer. Most cars this age don't.
     @ObservationIgnored var onOdometer: ((Double) -> Void)?
+    /// Set while the iPhone is hot: what the warnings, speed and trip need is still read all the time, the rest now and then.
+    @ObservationIgnored var calm = false
     @ObservationIgnored private var stopReported = false
     @ObservationIgnored private var lastSave = Date()
     @ObservationIgnored let trips: TripStore
@@ -269,8 +271,14 @@ struct CarAlert: Identifiable, Equatable {
         var windowStart = Date(), lastVolts = Date.distantPast, lastHealth = Date.distantPast
         while !Task.isCancelled {
             var list = fast
-            if !medium.isEmpty { list.append(medium[mi % medium.count]); mi += 1 }
-            if !slow.isEmpty { list.append(slow[si % slow.count]); si += 1 }
+            if calm {
+                list = fast.filter { PIDTable.calmFast.contains($0) } + PIDTable.calmWatch.filter { supported.contains($0) }
+                if list.isEmpty { list = fast }
+                if cycle % 4 == 0 { let rest = (medium + slow + fast).filter { !list.contains($0) }; if !rest.isEmpty { list.append(rest[si % rest.count]); si += 1 } }
+            } else {
+                if !medium.isEmpty { list.append(medium[mi % medium.count]); mi += 1 }
+                if !slow.isEmpty { list.append(slow[si % slow.count]); si += 1 }
+            }
             var r = readings, got = false
             let began = Date()
             for p in list {
@@ -295,9 +303,10 @@ struct CarAlert: Identifiable, Equatable {
             process()
             cycle += 1
             if cycle % 5 == 0 { record() }
-            if Date().timeIntervalSince(lastHealth) > 2 { lastHealth = Date(); health = healthModel.evaluate(faults) }
+            if Date().timeIntervalSince(lastHealth) > (calm ? 10 : 2) { lastHealth = Date(); health = healthModel.evaluate(faults) }
             let span = Date().timeIntervalSince(windowStart)
             if span > 2 { readsPerSecond = Double(reads) / span; reads = 0; windowStart = Date() }
+            if calm { try? await Task.sleep(for: .milliseconds(400)) }
         }
     }
 

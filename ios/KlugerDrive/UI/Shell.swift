@@ -22,6 +22,7 @@ struct Shell: View {
                 if app.booting { BootView().transition(.opacity) }
             }
             .environment(\.tall, tall)
+            .environment(\.calm, app.heat.calm)
         }
         .environment(\.palette, pal)
         .preferredColorScheme(pal.night ? .dark : .light)

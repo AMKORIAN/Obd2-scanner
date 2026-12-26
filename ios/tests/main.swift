@@ -82,6 +82,17 @@ do {
     check(ServiceReminder.text(d)?.title == "2 service items need attention" && ServiceReminder.text([d[1]])?.detail == "Due in 300 km, going by your estimated odometer.", "service wording")
 }
 
+// Heat: ease off at once, pick up again only after staying cooler.
+do {
+    var h = HeatRule(); let t = Date(timeIntervalSince1970: 0)
+    func at(_ s: Double) -> Date { t.addingTimeInterval(s) }
+    check(!h.update(hot: false, at: at(0)) && !h.calm, "a cool phone changes nothing")
+    check(h.update(hot: true, at: at(1)) && h.calm && !h.update(hot: true, at: at(2)), "hot is noticed once")
+    check(!h.update(hot: false, at: at(10)) && !h.update(hot: false, at: at(35)) && h.calm, "not straight back to normal")
+    check(!h.update(hot: true, at: at(36)) && !h.update(hot: false, at: at(37)) && !h.update(hot: false, at: at(60)), "heating up again starts the wait over, without a second notice")
+    check(h.update(hot: false, at: at(68)) && !h.calm, "normal after half a minute cooler")
+}
+
 // Fuel: receipts laid out the way the big chains print them.
 let syd = TimeZone(identifier: "Australia/Sydney")!
 let today = FuelCheck.formatter("yyyy-MM-dd HH:mm").date(from: "2026-12-26 18:00")!

@@ -3,6 +3,7 @@ import SwiftUI
 /// A thin arc around a large figure.
 struct Dial: View {
     @Environment(\.palette) private var c
+    @Environment(\.calm) private var calm
     let value: Double?, maximum: Double, major: Double; var divisor = 1.0; var redline: Double?
     let readout: String, unit: String
     private var fraction: Double { max(0, min(1, (value ?? 0) / maximum)) }
@@ -17,7 +18,7 @@ struct Dial: View {
                 centre(d)
             }
             .frame(width: d, height: d).position(x: g.size.width / 2, y: g.size.height / 2)
-            .animation(.easeOut(duration: 0.28), value: fraction)
+            .animation(calm ? nil : .easeOut(duration: 0.28), value: fraction)
         }
         .accessibilityElement().accessibilityLabel("\(readout) \(unit)")
     }
@@ -56,6 +57,7 @@ struct Dial: View {
 /// A labelled level bar: coolant, fuel, voltage.
 struct LevelBar: View {
     @Environment(\.palette) private var c
+    @Environment(\.calm) private var calm
     let title: String, symbol: String, text: String, fraction: Double?; var tint: Color?
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -68,7 +70,7 @@ struct LevelBar: View {
             GeometryReader { g in
                 Capsule().fill(c.raised)
                 Capsule().fill(tint ?? c.ink).frame(width: max(5, g.size.width * max(0, min(1, fraction ?? 0)))).opacity(fraction == nil ? 0 : 1)
-            }.frame(height: 3).animation(.easeOut(duration: 0.3), value: fraction)
+            }.frame(height: 3).animation(calm ? nil : .easeOut(duration: 0.3), value: fraction)
         }.accessibilityElement(children: .combine)
     }
 }
@@ -91,6 +93,7 @@ struct Sparkline: View {
 
 struct ScoreRing: View {
     @Environment(\.palette) private var c
+    @Environment(\.calm) private var calm
     let score: Int?, label: String
     var body: some View {
         GeometryReader { g in
@@ -102,7 +105,7 @@ struct ScoreRing: View {
                     Text(score.map(String.init) ?? "–").font(.dial(d * 0.32)).foregroundStyle(c.ink)
                     Text(label).font(.system(size: max(11, d * 0.10))).foregroundStyle(c.dim)
                 }
-            }.padding(d * 0.04).frame(width: d, height: d).position(x: g.size.width / 2, y: g.size.height / 2).animation(.easeOut(duration: 0.6), value: score)
+            }.padding(d * 0.04).frame(width: d, height: d).position(x: g.size.width / 2, y: g.size.height / 2).animation(calm ? nil : .easeOut(duration: 0.6), value: score)
         }
     }
 }

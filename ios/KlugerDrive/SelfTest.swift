@@ -144,6 +144,17 @@ import SwiftUI
         await obd.clearCodes(); note(obd.faults.stored.isEmpty && obd.codeError == nil, "clears codes")
         note(await until(90) { obd.trip.km > 0.25 }, "trip distance counts")
         let trips = app.trips.trips.count
+        obd.alert = nil; app.heat.pretend = .serious
+        note(app.heat.calm && obd.calm, "a hot phone eases off")
+        note(await until(8) { obd.alert?.title == "Your iPhone is hot" }, "and says so")
+        obd.alert = nil; app.heat.pretend = .critical
+        let before = obd.trip.km; try? await Task.sleep(for: .seconds(6))
+        note(obd.alert?.title != "Your iPhone is hot", "but only once")
+        note(obd.trip.km > before && obd.value("speed") != nil && obd.value("coolant") != nil && obd.volts != nil, "speed, coolant and battery are still read while hot")
+        app.heat.pretend = .nominal; note(app.heat.calm, "stays easy at first")
+        note(await until(45) { !app.heat.calm && !obd.calm }, "back to normal once it has cooled")
+        app.heat.pretend = nil
+
         obd.disconnect(); note(obd.state == .off && app.trips.trips.count == trips + 1, "disconnects and saves the trip")
         note(app.trips.trips.first?.exportFile() != nil, "trip exports")
         note(TripStore().trips.count == app.trips.trips.count, "trips are read back from storage")
