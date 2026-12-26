@@ -58,7 +58,7 @@ struct CarPane: View {
         return HStack(alignment: .top) {
                 if moving {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(tall ? 72 : 62, .light)).foregroundStyle((app.speed ?? 0) > app.settings.speedLimit ? ? c.bad : c.ink)
+                        Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(tall ? 72 : 62, .light)).foregroundStyle((app.speed ?? 0) > app.settings.speedLimit ? c.bad : c.ink)
                         Text("km/h").font(.system(size: 15)).foregroundStyle(c.dim)
                     }.frame(height: tall ? 66 : 56)
                 } else {
