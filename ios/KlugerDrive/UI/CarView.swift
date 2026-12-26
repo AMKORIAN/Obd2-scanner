@@ -233,14 +233,12 @@ struct SensorsTab: View {
     }
 }
 
-struct ServiceItem: Identifiable { let id: String, name: String, every: Double; var note: String?
-    static let all = [ServiceItem(id: "oil", name: "Engine oil and filter (5W-30)", every: 10_000), ServiceItem(id: "belt", name: "Timing belt and water pump", every: 150_000, note: "This V6 has a belt, not a chain"),
-                      ServiceItem(id: "plugs", name: "Spark plugs (iridium)", every: 100_000), ServiceItem(id: "air", name: "Engine air filter", every: 40_000), ServiceItem(id: "cabin", name: "Cabin filter", every: 20_000),
-                      ServiceItem(id: "coolant", name: "Coolant (Toyota Super Long Life)", every: 80_000), ServiceItem(id: "atf", name: "Automatic transmission fluid", every: 60_000), ServiceItem(id: "brake", name: "Brake fluid", every: 40_000),
-                      ServiceItem(id: "throttle", name: "Throttle body clean", every: 40_000), ServiceItem(id: "drivebelt", name: "Drive belt check", every: 40_000)] }
-
 struct ServiceTab: View {
     @Environment(AppModel.self) private var app
+    private var about: String {
+        guard let o = app.settings.odo else { return "Enter it once and your trips are added on" }
+        return o.fromCar ? "Read from the car" : "Estimate. Drives without the adapter aren't counted."
+    }
     @Environment(\.palette) private var c
     @State private var editing: ServiceItem?
     @State private var askOdo = false
@@ -250,7 +248,7 @@ struct ServiceTab: View {
         ScrollView {
             VStack(spacing: 9) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 1) { Text(odo.map { "\(Int($0).formatted()) km" } ?? "Odometer not set").font(.dial(20)).foregroundStyle(c.ink); Text("Copy it from your dash now and then").font(.system(size: 14)).foregroundStyle(c.dim) }
+                    VStack(alignment: .leading, spacing: 1) { Text(odo.map { "\(app.settings.odo?.fromCar == true ? "" : "About ")\(Int($0).formatted()) km" } ?? "Odometer not set").font(.dial(20)).foregroundStyle(c.ink); Text(about).font(.system(size: 14)).foregroundStyle(c.dim) }
                     Spacer()
                     PillButton(odo == nil ? "Enter odometer" : "Update", "pencil", filled: odo == nil) { text = odo.map { "\(Int($0))" } ?? ""; askOdo = true }
                 }
@@ -267,7 +265,7 @@ struct ServiceTab: View {
                 }
             }.padding(14)
         }.panel()
-        .alert("Odometer", isPresented: $askOdo) { TextField("Kilometres", text: $text).keyboardType(.numberPad); Button("Save") { if let v = Double(text) { app.settings.odometer = v } }; Button("Cancel", role: .cancel) {} }
+        .alert("Odometer", isPresented: $askOdo) { TextField("Kilometres", text: $text).keyboardType(.numberPad); Button("Save") { if let v = Double(text), v > 0 { app.setOdometer(v) } }; Button("Cancel", role: .cancel) {} } message: { Text("Copy it from the dash. Trips after this are added on.") }
         .alert(editing?.name ?? "", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { m in
             TextField("Kilometres when done", text: $text).keyboardType(.numberPad)
             Button("Save") { if let v = Double(text) { app.settings.serviced[m.id] = v } }; Button("Cancel", role: .cancel) {}

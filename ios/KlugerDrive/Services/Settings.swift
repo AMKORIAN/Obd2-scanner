@@ -48,7 +48,11 @@ enum Appearance: String, Codable, CaseIterable { case auto = "Automatic", day = 
     var saved: [Place] = Store.load("saved", []) { didSet { Store.save("saved", saved) } }
     var recentPlaces: [Place] = Store.load("recentPlaces", []) { didSet { Store.save("recentPlaces", recentPlaces) } }
     var favourites: [FavouriteContact] = Store.load("favourites", []) { didSet { Store.save("favourites", favourites) } }
-    var odometer: Double? = Store.load("odometer", nil) { didSet { Store.save("odometer", odometer) } }
+    /// Kept with the plain reading older versions used, so going back wouldn't lose it.
+    var odo: Odometer? = Store.load("odometerCount", Odometer?.none) ?? Store.load("odometer", Double?.none).map { Odometer($0) } { didSet { Store.save("odometerCount", odo); Store.save("odometer", odo?.reading) } }
+    var odometer: Double? { odo?.reading }
+    /// When each service item was last mentioned.
+    var serviceTold: [String: Date] = Store.load("serviceTold", [:]) { didSet { Store.save("serviceTold", serviceTold) } }
     var serviced: [String: Double] = Store.load("serviced", [:]) { didSet { Store.save("serviced", serviced) } }
     /// Litres in the tank, estimated from consumption when the car doesn't report a level.
     var tankLitres: Double? = Store.load("tankLitres", nil) { didSet { Store.save("tankLitres", tankLitres) } }

@@ -122,6 +122,14 @@ import SwiftUI
         note(TripStore(folder: dir).healthPoints.map(\.health.score) == [88], "health is kept with a trip")
         try? FileManager.default.removeItem(at: dir)
 
+        let odo = app.settings.odo
+        app.setOdometer(150_000); let shown = app.settings.odometer
+        app.countTrips(); note(shown == 150_000 && app.settings.odometer == 150_000, "demo and earlier trips don't move the odometer")
+        app.settings.odo = Odometer(150_000, at: .distantPast)
+        app.countTrips(); let once = app.settings.odometer; app.countTrips()
+        note(app.settings.odometer == once && Settings().odometer == once, "counting again changes nothing, and it's kept")
+        app.settings.odo = odo
+
         // Two reasons to keep location running: neither may switch the other off.
         let place = app.location
         place.keepRunning(.trip, true); place.keepRunning(.directions, true); place.keepRunning(.directions, false)

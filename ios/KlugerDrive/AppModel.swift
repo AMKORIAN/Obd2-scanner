@@ -56,6 +56,10 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         trips.location = { [location] in location.location }
         nav.speak = { [weak self] in guard let self, self.settings.voiceGuidance else { return }; self.speaker.say($0) }
         obd.onSpeak = { [weak self] in self?.speaker.say($0) }
+        trips.onSaved = { [weak self] in self?.countTrips(); self?.remindService() }
+        obd.onOdometer = { [weak self] in self?.carOdometer($0) }
+        // Includes a drive recovered from a crash, or one saved just before it was counted.
+        countTrips()
         obd.onEngine = { [weak self] in self?.engine($0) }
         voice.onSpeak = { [weak self] in self?.speaker.say($0, always: true) }
         voice.onMicrophone = { [weak self] on in if on { self?.speaker.stop() }; self?.speaker.hold = on }
@@ -90,6 +94,41 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
             : CarAlert(title: "Parking spot not saved", detail: "Your iPhone couldn't get an accurate position just now. \(nav.parked == nil ? "Try again outside." : "The last spot is still saved.")", symbol: "location.slash", critical: false)
     }
 
+    // MARK: Odometer
+
+    /// Offers every real trip to the odometer, which ignores the ones it has already counted.
+    func countTrips() {
+        guard var o = settings.odo else { return }
+        for t in trips.trips.reversed() where !t.demo { o.add(trip: t.id, km: t.summary.km, ended: t.summary.end) }
+        settings.odo = o // Also stores the starting point the first time, after an update from an older version.
+    }
+    func setOdometer(_ km: Double) { settings.odo = Odometer(km, during: trips.current, tripKm: obd.isDemo ? 0 : obd.trip.km) }
+    private func carOdometer(_ km: Double) {
+        // The car's own figure wins. Saving it for every tenth would be wasteful.
+        if let o = settings.odo, o.fromCar, abs(o.reading - km) < 1 { return }
+        settings.odo = Odometer(km, fromCar: true, during: trips.current, tripKm: obd.trip.km)
+    }
+
+    @ObservationIgnored private var reminding = false
+    /// Mentions services that are close, once a day each, when the driver can see it and nothing else is showing.
+    func remindService() {
+        guard !reminding else { return }
+        reminding = true
+        Task {
+            defer { reminding = false }
+            for _ in 0..<12 {
+                try? await Task.sleep(for: .seconds(5))
+                guard UIApplication.shared.applicationState == .active else { return }
+                if booting || obd.alert != nil { continue }
+                let list = ServiceReminder.due(odometer: settings.odometer, serviced: settings.serviced, told: settings.serviceTold)
+                guard let t = ServiceReminder.text(list) else { return }
+                for d in list { settings.serviceTold[d.id] = Date() }
+                obd.alert = CarAlert(title: t.title, detail: t.detail, symbol: "wrench.and.screwdriver", critical: false)
+                return
+            }
+        }
+    }
+
     /// Going to the background: the app may not come back, so nothing should be left unsaved.
     func suspended() { obd.checkpoint(); music.suspended() }
 
@@ -106,7 +145,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         }
     }
     /// Back from another app: pick up anything that changed meanwhile.
-    func resumed() { clock = Date(); calendar.load(); if launched { music.resumed() }; launched = true }
+    func resumed() { clock = Date(); calendar.load(); remindService(); if launched { music.resumed() }; launched = true }
 
     func open(_ s: Screen) {
         withAnimation(.spring(duration: 0.38, bounce: 0.12)) { screen = s }

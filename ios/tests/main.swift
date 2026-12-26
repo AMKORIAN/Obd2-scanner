@@ -62,6 +62,26 @@ do {
     check(h.snapshot(f)?.stored == ["P0171"] && HealthAnalyzer().snapshot(f) == nil, "codes are kept with the trip, and an empty trip records nothing")
 }
 
+// The odometer counts each trip once, and only driving after the last certain reading.
+do {
+    let noon = Date(timeIntervalSince1970: 1_000_000), trip = UUID(), late = UUID()
+    var o = Odometer(200_000, at: noon)
+    check(!o.add(trip: UUID(), km: 30, ended: noon.addingTimeInterval(-60)) && o.reading == 200_000, "trips before the reading aren't added")
+    check(o.add(trip: trip, km: 12.5, ended: noon.addingTimeInterval(600)) && !o.add(trip: trip, km: 12.5, ended: noon.addingTimeInterval(600)) && o.reading == 200_012.5, "a trip counts once")
+    o = try JSONDecoder().decode(Odometer.self, from: JSONEncoder().encode(o))
+    check(!o.add(trip: trip, km: 12.5, ended: noon.addingTimeInterval(600)), "and still once after a restart")
+    o = Odometer(201_000, at: noon.addingTimeInterval(900), during: late, tripKm: 8)
+    check(o.add(trip: late, km: 20, ended: noon.addingTimeInterval(1800)) && o.reading == 201_012 && !o.add(trip: trip, km: 12.5, ended: noon.addingTimeInterval(600)), "a reading typed mid-trip adds only the rest of it")
+    o = Odometer(201_000, at: noon, during: late, tripKm: 8)
+    check(!o.add(trip: late, km: 7.5, ended: noon.addingTimeInterval(5)) && o.reading == 201_000, "a trip never takes kilometres off")
+
+    let now = noon, d = ServiceReminder.due(odometer: 209_700, serviced: ["oil": 200_000, "air": 200_000, "cabin": 189_000], told: [:], now: now)
+    check(d.map(\.id) == ["cabin", "oil"] && d.map(\.left) == [-700, 300], "service due within 500 km or overdue")
+    check(ServiceReminder.due(odometer: 209_700, serviced: ["oil": 200_000], told: ["oil": now.addingTimeInterval(-80_000)], now: now).isEmpty && ServiceReminder.due(odometer: 209_700, serviced: ["oil": 200_000], told: ["oil": now.addingTimeInterval(-90_000)], now: now).count == 1, "at most once a day")
+    check(ServiceReminder.due(odometer: 900_000, serviced: [:], told: [:]).isEmpty && ServiceReminder.due(odometer: nil, serviced: ["oil": 1], told: [:]).isEmpty, "nothing without a recorded service or an odometer")
+    check(ServiceReminder.text(d)?.title == "2 service items need attention" && ServiceReminder.text([d[1]])?.detail == "Due in 300 km, going by your estimated odometer.", "service wording")
+}
+
 // Fuel: receipts laid out the way the big chains print them.
 let syd = TimeZone(identifier: "Australia/Sydney")!
 let today = FuelCheck.formatter("yyyy-MM-dd HH:mm").date(from: "2026-12-26 18:00")!

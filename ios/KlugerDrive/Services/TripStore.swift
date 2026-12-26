@@ -32,7 +32,9 @@ struct Trip: Codable, Identifiable, Hashable {
     @ObservationIgnored private var samples: [TripSample] = []
     @ObservationIgnored private var events: [TripEvent] = []
     @ObservationIgnored private var active = false
-    @ObservationIgnored private var current = UUID()
+    @ObservationIgnored private(set) var current = UUID()
+    /// Called when a drive has been saved.
+    @ObservationIgnored var onSaved: (() -> Void)?
     @ObservationIgnored private let folder: URL
     /// The drive under way. It shares its id with the finished trip, so the two can never both count.
     private var draft: URL { folder.appending(path: "Unfinished.tripdraft") }
@@ -97,6 +99,7 @@ struct Trip: Codable, Identifiable, Hashable {
         trips.insert(t, at: 0)
         // The draft goes only once the real file is safely there.
         if write(t) { try? FileManager.default.removeItem(at: draft) } else { checkpoint(t) }
+        onSaved?()
     }
     private func checkpoint(_ t: Trip) { if let d = try? JSONEncoder().encode(t) { try? d.write(to: draft, options: .atomic) } }
 

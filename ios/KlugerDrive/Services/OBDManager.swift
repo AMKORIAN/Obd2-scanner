@@ -32,6 +32,8 @@ struct CarAlert: Identifiable, Equatable {
     @ObservationIgnored var onEngine: ((Engine) -> Void)?
     /// True from the first time the engine turns until the trip is over.
     @ObservationIgnored private(set) var tripRunning = false
+    /// Called when the car reports its own odometer. Most cars this age don't.
+    @ObservationIgnored var onOdometer: ((Double) -> Void)?
     @ObservationIgnored private var stopReported = false
     @ObservationIgnored private var lastSave = Date()
     @ObservationIgnored let trips: TripStore
@@ -300,6 +302,7 @@ struct CarAlert: Identifiable, Equatable {
             }
         }
         trip = drive.trip
+        if !isDemo, let km = readings["odometer"], km > 0 { onOdometer?(km) }
         trips.sample(readings, trip: trip)
 
         let used = trip.litres - lastLitres
