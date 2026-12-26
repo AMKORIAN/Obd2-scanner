@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor struct CarData {
     var numbers: [String: Double], texts: [String: String], history: [String: [Double]]
     var faults: FaultState, health: HealthReport?
-    var fuelPercent: Double?, fuelIsEstimate = false, rangeKm: Double?, using: String?, usingFraction: Double?
+    var fuelPercent: Double?, fuelIsEstimate = false, rangeKm: Double?, fuelUse: String?, fuelUseFraction: Double?
     /// Nil when it's live.
     var recording: Recording?
     var live: Bool { recording == nil }
@@ -13,15 +13,15 @@ import SwiftUI
     init(_ o: OBDManager) {
         numbers = o.readings.numbers; texts = o.readings.texts; history = o.history; faults = o.faults; health = o.health
         fuelPercent = o.fuelPercent; fuelIsEstimate = o.fuelIsEstimate; rangeKm = o.rangeKm
-        using = o.litresPer100.map { "\(fmt($0, 1)) L/100" } ?? Kluger.litresPerHour(o.readings).map { "\(fmt($0, 1)) L/h" }
-        usingFraction = o.litresPer100.map { $0 / 30 }
+        fuelUse = o.litresPer100.map { "\(fmt($0, 1)) L/100" } ?? Kluger.litresPerHour(o.readings).map { "\(fmt($0, 1)) L/h" }
+        fuelUseFraction = o.litresPer100.map { $0 / 30 }
     }
     init(_ r: Recording, economy: Double) {
         numbers = r.stats.mapValues(\.last); texts = r.texts; history = r.trace; faults = r.faults; health = r.health; recording = r
         fuelPercent = numbers["fuelLevel"]
         rangeKm = fuelPercent.map { $0 / 100 * Kluger.tankLitres / max(6, economy) * 100 }
         let e = r.km > 1 ? r.trip?.economy : nil
-        using = e.map { "\(fmt($0, 1)) L/100" }; usingFraction = e.map { $0 / 30 }
+        fuelUse = e.map { "\(fmt($0, 1)) L/100" }; fuelUseFraction = e.map { $0 / 30 }
     }
 }
 

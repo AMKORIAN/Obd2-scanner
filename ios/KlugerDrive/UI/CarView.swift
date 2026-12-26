@@ -100,7 +100,7 @@ struct GaugesTab: View {
                 let cool = o.value("coolant")
                 LevelBar(title: "Coolant", symbol: "thermometer.medium", text: cool.map { "\(Int($0)) °C" } ?? "–", fraction: cool.map { ($0 - 30) / 90 }, tint: (cool ?? 0) >= 105 ? c.bad : nil); gap
                 LevelBar(title: o.fuelIsEstimate ? "Fuel (est.)" : "Fuel", symbol: "fuelpump.fill", text: o.rangeKm.map { "\(Int($0)) km" } ?? "–", fraction: o.fuelPercent.map { $0 / 100 }, tint: (o.fuelPercent ?? 100) < 14 ? c.bad : nil); gap
-                LevelBar(title: d.live ? "Using" : "Used", symbol: "drop.fill", text: o.using ?? "–", fraction: o.usingFraction); gap
+                LevelBar(title: d.live ? "Using" : "Used", symbol: "drop.fill", text: o.fuelUse ?? "–", fraction: o.fuelUseFraction); gap
                 LevelBar(title: "Battery", symbol: "bolt.fill", text: o.value("volts").map { "\(fmt($0, 1)) V" } ?? "–", fraction: o.value("volts").map { ($0 - 10) / 6 }, tint: (o.value("volts") ?? 14) < 12.8 ? c.bad : nil); gap
                 LevelBar(title: "Throttle", symbol: "pedal.accelerator.fill", text: o.value("throttle").map { "\(Int($0))%" } ?? "–", fraction: o.value("throttle").map { $0 / 100 })
                 if d.live, o.fuelIsEstimate { gap; PillButton("Filled up", "fuelpump.fill") { app.settings.tankLitres = Kluger.tankLitres } }
