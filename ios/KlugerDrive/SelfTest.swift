@@ -170,6 +170,7 @@ import SwiftUI
         app.resumed(); note(obd.state == .connecting("Connecting"), "coming back skips the wait")
         obd.disconnect(); app.resumed(); note(obd.state == .off && UserDefaults.standard.bool(forKey: "stayDisconnected"), "stays off after disconnecting on purpose")
         UserDefaults.standard.set(kept, forKey: "adapter"); app.settings.autoConnect = auto
+        obd.connect()   // Clears "disconnected on purpose", so it doesn't carry over to the next run.
         obd.startDemo(); app.resumed(); note(await until(30) { obd.isLive }, "connects again")
         for q in [VoiceCommand.engine, .fuel] { let a = await app.siri(q); note(a.hasPrefix("This is the demo car. "), "Siri with the demo car: \(a)") }
         lines.append("DONE"); note(true, "finished")
