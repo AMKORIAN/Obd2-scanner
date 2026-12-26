@@ -16,13 +16,14 @@ enum Screen: String, CaseIterable, Identifiable {
     }
 }
 
-enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", codes = "Codes", sensors = "Sensors", service = "Service" }
+enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", codes = "Codes", sensors = "Sensors", records = "Records", service = "Service" }
 
 @MainActor @Observable final class AppModel {
     static let shared = AppModel()
 
     let settings = Settings()
     let trips = TripStore()
+    let records = RecordStore()
     let location = LocationService()
     let nav: Navigator
     let obd: OBDManager
@@ -37,6 +38,8 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     var screen = Screen.dashboard
     var carTab = CarTab.gauges
+    /// An earlier session picked from Records. The Kluger screen shows it instead of the car until it's closed.
+    var viewing: Recording?
     var recents: [Screen] = Store.load("recentApps", [Screen.maps.rawValue, Screen.kluger.rawValue, Screen.music.rawValue]).compactMap(Screen.init) {
         didSet { Store.save("recentApps", recents.map(\.rawValue)) }
     }
@@ -54,8 +57,9 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     init() {
         nav = Navigator(location: location, settings: settings)
-        obd = OBDManager(settings: settings, trips: trips)
+        obd = OBDManager(settings: settings, trips: trips, records: records)
         music = MusicService(settings: settings)
+        records.location = { [location] in location.location }
         trips.location = { [location] in location.location }
         nav.speak = { [weak self] in guard let self, self.settings.voiceGuidance else { return }; self.speaker.say($0) }
         obd.onSpeak = { [weak self] in self?.speaker.say($0) }
@@ -145,12 +149,21 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         }
     }
 
+    /// Trips from before full recording are brought in once, with the few readings they kept.
+    private func loadRecords() async {
+        let done = "recordsHaveOldTrips", first = !UserDefaults.standard.bool(forKey: done)
+        await records.load(older: first ? trips.trips : [])
+        if first { UserDefaults.standard.set(true, forKey: done) }
+    }
+    func delete(_ t: Trip) { trips.delete(t); records.delete([t.id]); if viewing?.id == t.id { viewing = nil } }
+
     /// Going to the background: the app may not come back, so nothing should be left unsaved.
     func suspended() { obd.checkpoint(); music.suspended() }
 
     func start() {
         UIApplication.shared.isIdleTimerDisabled = true
         location.start(); contacts.start(); calendar.start(); heat.start(); obd.resume()
+        Task { await loadRecords() }
         Task {
             // Spotify may need the screen for a second, and only an app that's fully open can hand over to it.
             // Siri can also wake the app without showing it, and that shouldn't start the music.
@@ -169,7 +182,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         guard s != .dashboard, s != .grid, s != .headup else { return }
         if !recents.contains(s) { recents = Array(([s] + recents.filter { $0 != .music }).prefix(2)) + [.music] }   // Music keeps its place.
     }
-    func openCar(_ t: CarTab) { carTab = t; open(.kluger) }
+    func openCar(_ t: CarTab) { carTab = t; viewing = nil; open(.kluger) }
 
     private func moved(_ l: CLLocation) {
         nav.update(l)

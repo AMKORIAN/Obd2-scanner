@@ -160,6 +160,24 @@ import SwiftUI
         note(TripStore().trips.count == app.trips.trips.count, "trips are read back from storage")
         app.settings.paint = .blue; note(Settings().paint == .blue, "settings are kept"); app.settings.paint = .silver
         note(obd.value("speed") == nil, "no old readings after disconnecting")
+        // Everything the car said is still there after disconnecting.
+        note(await until(20) { !app.records.saving && app.records.list.first.map { $0.id == app.trips.trips.first?.id } == true }, "the session is recorded")
+        if let r = app.records.list.first {
+            note(r.car.demo && r.stats.count > 20 && r.rows > 60 && r.health != nil && r.faults.scannedAt != nil && !r.seen.isEmpty, "with every reading, codes and health: \(r.stats.count) sensors, \(r.rows) rows, \(r.seen.joined(separator: " "))")
+            note(r.events.contains { $0.text == "Codes cleared" }, "and that codes were cleared")
+            for t in CarTab.allCases { app.openCar(t); app.viewing = r; try? await Task.sleep(for: .seconds(1)) }
+            app.viewing = nil
+            do {
+                let zip = try await app.records.export([r], .init()), d = try Data(contentsOf: zip)
+                note(zip.pathExtension == "zip" && d.count > 5000, "exports \(zip.lastPathComponent), \(d.count / 1024) KB")
+                let folder = zip.deletingPathExtension(), names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+                note(names.count == 4 && names.contains { $0.hasSuffix(".pdf") }, "files: \(names.joined(separator: ", "))")
+                var o = RecordExport.Options(); o.report = false; o.codes = false; o.summary = false
+                let one = try await app.records.export([r], o), text = try String(contentsOf: one, encoding: .utf8)
+                note(one.pathExtension == "csv" && !text.contains("Latitude") && text.components(separatedBy: "\r\n").count > 60, "readings alone, without location")
+            } catch { note(false, "export: \(error)") }
+            let again = RecordStore(); await again.load(); note(again.list.contains { $0.id == r.id && $0.stats == r.stats }, "recordings are read back from storage")
+        } else { note(false, "no recording to check") }
         for q in [VoiceCommand.engine, .fuel] { let a = await app.siri(q); note(a.hasPrefix("I'm not connected to the car."), "Siri while not connected: \(a)") }
         // The simulator has no Bluetooth, so this only shows that it tries, and when it doesn't.
         let kept = UserDefaults.standard.string(forKey: "adapter"), auto = app.settings.autoConnect

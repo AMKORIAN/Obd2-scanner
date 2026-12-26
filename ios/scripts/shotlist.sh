@@ -43,3 +43,6 @@ shot fuel-setup 8 -land -screen fuel -look night
 shot history 20 $L -screen kluger -tab health -look night -history
 shot history-off 8 -land -screen kluger -tab health -look day -history
 shot hot 14 $L -hot
+shot records 12 $L -screen kluger -tab records -look night
+shot recorded 6 -land -screen kluger -tab health -look night -records
+shot recorded-sensors 6 -land -screen kluger -tab sensors -look day -records

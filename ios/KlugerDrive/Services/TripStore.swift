@@ -14,13 +14,13 @@ struct Trip: Codable, Identifiable, Hashable {
 
     var csv: String {
         "time,speed_kmh,rpm,coolant_c,latitude,longitude\n" + samples.map { s in
-            [Date(timeIntervalSince1970: s.t).ISO8601Format(), String(format: "%.0f", s.speed), String(format: "%.0f", s.rpm),
+            [RecordExport.stamp(Date(timeIntervalSince1970: s.t), "yyyy-MM-dd HH:mm:ss"), String(format: "%.0f", s.speed), String(format: "%.0f", s.rpm),
              s.coolant.map { String(format: "%.0f", $0) } ?? "", s.lat.map { "\($0)" } ?? "", s.lon.map { "\($0)" } ?? ""].joined(separator: ",")
         }.joined(separator: "\n")
     }
     /// Writes the CSV to a temporary file so it can be shared.
     func exportFile() -> URL? {
-        let u = FileManager.default.temporaryDirectory.appending(path: "Kluger trip \(summary.start.formatted(.iso8601.year().month().day().dateSeparator(.dash))).csv")
+        let u = FileManager.default.temporaryDirectory.appending(path: "Kluger trip \(RecordExport.stamp(summary.start, "yyyy-MM-dd HH.mm")).csv")
         return (try? Data(csv.utf8).write(to: u)).map { u }
     }
 }

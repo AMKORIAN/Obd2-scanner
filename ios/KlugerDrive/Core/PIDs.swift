@@ -152,8 +152,8 @@ enum PIDTable {
     }
 }
 
-struct Monitor: Identifiable { let name: String, complete: Bool; var id: String { name } }
-struct MonitorStatus {
+struct Monitor: Identifiable, Codable, Hashable { let name: String, complete: Bool; var id: String { name } }
+struct MonitorStatus: Codable, Hashable {
     let engineLight: Bool, count: Int, monitors: [Monitor]
 
     init?(_ d: [Int]) {

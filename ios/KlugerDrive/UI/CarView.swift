@@ -27,12 +27,33 @@ struct CarView: View {
         @Bindable var app = app
         VStack(spacing: 9) {
             TabPills(items: CarTab.allCases.map { ($0, $0.rawValue) }, selection: $app.carTab)
+            if let r = recorded, ![.records, .service].contains(app.carTab) { RecordedStrip(r: r) }
             Group {
-                if !app.obd.isLive, app.carTab == .health, !app.trips.healthPoints.isEmpty { PastHealth() } else if !app.obd.isLive && app.carTab != .service { ConnectView() } else {
-                    switch app.carTab { case .gauges: GaugesTab(); case .health: HealthTab(); case .codes: CodesTab(); case .sensors: SensorsTab(); case .service: ServiceTab() }
+                switch app.carTab {
+                case .service: ServiceTab()
+                case .records: RecordsTab()
+                default:
+                    if let r = recorded { tab(CarData(r, economy: app.settings.economy)) }
+                    else if app.obd.isLive { tab(CarData(app.obd)) }
+                    else if app.records.saving { ProgressView("Saving this session").foregroundStyle(c.dim) }
+                    else { ConnectView() }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }.padding(10)
+    }
+}
+
+extension CarView {
+    /// What to show in place of the car: a session picked in Records or, while it isn't connected, the last one.
+    private var recorded: Recording? {
+        if let v = app.viewing { return v }
+        // Choosing an adapter needs the whole screen.
+        if app.obd.isLive || app.obd.state == .scanning || app.records.saving { return nil }
+        let real = app.records.list.filter { !$0.car.demo }
+        return real.first { $0.engineSeconds >= 10 || !$0.seen.isEmpty } ?? real.first
+    }
+    @ViewBuilder private func tab(_ d: CarData) -> some View {
+        switch app.carTab { case .health: HealthTab(d: d); case .codes: CodesTab(d: d); case .sensors: SensorsTab(d: d); default: GaugesTab(d: d) }
     }
 }
 
@@ -68,8 +89,9 @@ struct GaugesTab: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
     @Environment(\.tall) private var tall
+    let d: CarData
     var body: some View {
-        let o = app.obd, rpm = o.value("rpm")
+        let o = d, rpm = o.value("rpm")
         let layout = tall ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
             Dial(value: rpm, maximum: 7000, major: 1000, divisor: 1000, redline: Kluger.redline, readout: rpm.map { (Int($0 / 10) * 10).formatted() } ?? "–", unit: "rpm")
@@ -78,12 +100,12 @@ struct GaugesTab: View {
                 let cool = o.value("coolant")
                 LevelBar(title: "Coolant", symbol: "thermometer.medium", text: cool.map { "\(Int($0)) °C" } ?? "–", fraction: cool.map { ($0 - 30) / 90 }, tint: (cool ?? 0) >= 105 ? c.bad : nil); gap
                 LevelBar(title: o.fuelIsEstimate ? "Fuel (est.)" : "Fuel", symbol: "fuelpump.fill", text: o.rangeKm.map { "\(Int($0)) km" } ?? "–", fraction: o.fuelPercent.map { $0 / 100 }, tint: (o.fuelPercent ?? 100) < 14 ? c.bad : nil); gap
-                LevelBar(title: "Using", symbol: "drop.fill", text: o.litresPer100.map { "\(fmt($0, 1)) L/100" } ?? Kluger.litresPerHour(o.readings).map { "\(fmt($0, 1)) L/h" } ?? "–", fraction: o.litresPer100.map { $0 / 30 }); gap
-                LevelBar(title: "Battery", symbol: "bolt.fill", text: o.volts.map { "\(fmt($0, 1)) V" } ?? "–", fraction: o.volts.map { ($0 - 10) / 6 }, tint: (o.volts ?? 14) < 12.8 ? c.bad : nil); gap
+                LevelBar(title: d.live ? "Using" : "Used", symbol: "drop.fill", text: o.using ?? "–", fraction: o.usingFraction); gap
+                LevelBar(title: "Battery", symbol: "bolt.fill", text: o.value("volts").map { "\(fmt($0, 1)) V" } ?? "–", fraction: o.value("volts").map { ($0 - 10) / 6 }, tint: (o.value("volts") ?? 14) < 12.8 ? c.bad : nil); gap
                 LevelBar(title: "Throttle", symbol: "pedal.accelerator.fill", text: o.value("throttle").map { "\(Int($0))%" } ?? "–", fraction: o.value("throttle").map { $0 / 100 })
-                if o.fuelIsEstimate { gap; PillButton("Filled up", "fuelpump.fill") { app.settings.tankLitres = Kluger.tankLitres } }
+                if d.live, o.fuelIsEstimate { gap; PillButton("Filled up", "fuelpump.fill") { app.settings.tankLitres = Kluger.tankLitres } }
             }.frame(width: tall ? nil : 190)
-        }.padding(14).panel()
+        }.opacity(d.live ? 1 : 0.6).padding(14).panel()
     }
     @ViewBuilder private var gap: some View { if !tall { Spacer(minLength: 3) } }
 }
@@ -92,13 +114,14 @@ struct HealthTab: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
     @Environment(\.tall) private var tall
+    let d: CarData
     var body: some View {
-        let h = app.obd.health
+        let h = d.health
         let layout = tall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         layout {
             VStack(spacing: 8) {
                 ScoreRing(score: h?.score, label: "health").frame(maxHeight: tall ? 150 : .infinity)
-                Text(h.map { $0.confidence < 0.6 ? "Early reading. A warm engine and a short drive sharpen it." : "Based on this drive and the car's fault memory." } ?? "Gathering data").font(.system(size: 14)).foregroundStyle(c.dim).multilineTextAlignment(.center)
+                Text(note(h)).font(.system(size: 14)).foregroundStyle(c.dim).multilineTextAlignment(.center)
             }.padding(15).frame(maxWidth: tall ? .infinity : 215).panel()
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
@@ -111,6 +134,7 @@ struct HealthTab: View {
                             }
                         }
                     }
+                    if let r = d.recording, r.partial { Text("This trip was saved before the app kept every sensor, so there's no full health check for it.").font(.system(size: 14)).foregroundStyle(c.dim) }
                     ForEach(h?.findings ?? []) { f in
                         HStack(alignment: .top, spacing: 11) {
                             Image(systemName: [HealthFinding.Level.critical: "exclamationmark.octagon.fill", .warning: "exclamationmark.triangle.fill", .info: "info.circle", .ok: "checkmark.circle.fill"][f.level]!).foregroundStyle(c.level(f.level)).font(.system(size: 17)).frame(width: 22)
@@ -127,23 +151,10 @@ struct HealthTab: View {
             }.panel()
         }
     }
-}
-
-/// Health when the car isn't connected: only what past trips recorded.
-struct PastHealth: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.palette) private var c
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text(app.obd.state == .off ? "The car isn't connected. These are past trips." : app.obd.statusText).font(.system(size: 15)).foregroundStyle(c.dim)
-                    Spacer()
-                    if app.obd.state == .off { PillButton("Connect", filled: true) { app.obd.connect() } }
-                }
-                HealthHistoryView(points: app.trips.healthPoints)
-            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        }.panel()
+    private func note(_ h: HealthReport?) -> String {
+        guard let h else { return d.live ? "Gathering data" : "No health check in this session" }
+        if h.confidence < 0.6 { return d.live ? "Early reading. A warm engine and a short drive sharpen it." : "A short or cold session, so take it as a rough guide." }
+        return d.live ? "Based on this drive and the car's fault memory." : "As it was at the end of this session."
     }
 }
 
@@ -151,20 +162,22 @@ struct CodesTab: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
     @State private var confirm = false
+    let d: CarData
     var body: some View {
-        let o = app.obd, f = o.faults
+        let o = app.obd, f = d.faults
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 9) {
-                    Text(f.scannedAt == nil ? (o.isScanningCodes ? "Reading codes" : "Not read yet") : f.stored.isEmpty && f.pending.isEmpty ? "No trouble codes" : "\(f.stored.count) stored, \(f.pending.count) pending").font(.system(size: 20, weight: .medium)).foregroundStyle(c.ink)
+                    Text(f.scannedAt == nil ? (!d.live ? "Codes weren't read" : o.isScanningCodes ? "Reading codes" : "Not read yet") : f.stored.isEmpty && f.pending.isEmpty ? "No trouble codes" : "\(f.stored.count) stored, \(f.pending.count) pending").font(.system(size: 20, weight: .medium)).foregroundStyle(c.ink)
                     Spacer()
-                    if o.isScanningCodes { ProgressView() }
-                    PillButton("Scan", "arrow.clockwise") { Task { await o.scanCodes() } }
-                    if !(f.stored + f.pending).isEmpty { PillButton("Clear", "trash", tint: c.bad) { confirm = true } }
+                    if d.live, o.isScanningCodes { ProgressView() }
+                    if d.live { PillButton("Scan", "arrow.clockwise") { Task { await o.scanCodes() } } }
+                    if d.live, !(f.stored + f.pending).isEmpty { PillButton("Clear", "trash", tint: c.bad) { confirm = true } }
                 }
-                if let e = o.codeError { Text(e).font(.system(size: 15)).foregroundStyle(c.bad) }
+                if d.live, let e = o.codeError { Text(e).font(.system(size: 15)).foregroundStyle(c.bad) }
                 ForEach(f.stored, id: \.self) { CodeRow(code: DTCDatabase.describe($0), kind: "Stored", permanent: f.permanent.contains($0)) }
                 ForEach(f.pending.filter { !f.stored.contains($0) }, id: \.self) { CodeRow(code: DTCDatabase.describe($0), kind: "Pending", permanent: false) }
+                ForEach((d.recording?.seen ?? []).filter { !(f.stored + f.pending).contains($0) }, id: \.self) { CodeRow(code: DTCDatabase.describe($0), kind: f.permanent.contains($0) ? "Permanent" : "Seen earlier in this session", permanent: false) }
                 if let m = f.monitors {
                     Text("Self-checks").font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink).padding(.top, 6)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), alignment: .leading)], alignment: .leading, spacing: 8) {
@@ -209,9 +222,10 @@ struct SensorsTab: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
     @State private var category = "All"
+    let d: CarData
     var body: some View {
         let o = app.obd
-        let all = PIDTable.definitions.values.filter { o.supported.contains($0.pid) }.sorted { $0.pid < $1.pid }.flatMap(\.signals).filter { o.readings.numbers[$0.key] != nil || o.readings.texts[$0.key] != nil }
+        let all = PIDTable.definitions.values.filter { !d.live || o.supported.contains($0.pid) }.sorted { $0.pid < $1.pid }.flatMap(\.signals).filter { d.numbers[$0.key] != nil || d.texts[$0.key] != nil }
         let cats = ["All"] + Array(Set(all.map(\.category))).sorted()
         VStack(spacing: 8) {
             TabPills(items: cats.map { ($0, $0) }, selection: $category)
@@ -220,14 +234,15 @@ struct SensorsTab: View {
                     ForEach(all.filter { category == "All" || $0.category == category }) { s in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(s.short).font(.system(size: 14)).foregroundStyle(c.dim).lineLimit(1)
-                            if let v = o.readings.numbers[s.key] {
+                            if let v = d.numbers[s.key] {
                                 HStack(alignment: .firstTextBaseline, spacing: 4) { Text(fmt(v, s.decimals)).font(.dial(20)).foregroundStyle(c.ink); Text(s.unit).font(.system(size: 13)).foregroundStyle(c.dim) }
-                                Sparkline(values: o.history[s.key] ?? [], color: c.accent).frame(height: 24)
-                            } else { Text(o.readings.texts[s.key] ?? "").font(.system(size: 15, weight: .medium)).foregroundStyle(c.ink).lineLimit(2).frame(maxHeight: .infinity, alignment: .top) }
+                                Sparkline(values: d.history[s.key] ?? [], color: c.accent).frame(height: 24)
+                                if let r = d.recording?.stats[s.key] { Text("\(fmt(r.min, s.decimals)) to \(fmt(r.max, s.decimals))").font(.system(size: 13)).foregroundStyle(c.dim) }
+                            } else { Text(d.texts[s.key] ?? "").font(.system(size: 15, weight: .medium)).foregroundStyle(c.ink).lineLimit(2).frame(maxHeight: .infinity, alignment: .top) }
                         }.padding(12).frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).panel(16).accessibilityElement(children: .combine).accessibilityHint(s.name)
                     }
                 }
-                Text("\(all.count) readings · \(fmt(o.readsPerSecond, 0)) a second").font(.system(size: 14)).foregroundStyle(c.dim).padding(8)
+                Text(d.live ? "\(all.count) readings · \(fmt(o.readsPerSecond, 0)) a second, all being recorded" : "\(all.count) readings. Each shows the last value, then the lowest and highest.").font(.system(size: 14)).foregroundStyle(c.dim).padding(8)
             }
         }
     }

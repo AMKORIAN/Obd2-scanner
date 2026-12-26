@@ -1,19 +1,19 @@
 import Foundation
 
-struct HealthFinding: Identifiable {
-    enum Level: Int { case critical, warning, info, ok }
+struct HealthFinding: Identifiable, Codable, Hashable {
+    enum Level: Int, Codable { case critical, warning, info, ok }
     let system: String, level: Level, title: String
     var detail = "", advice = "", deduct = 0.0
     var id: String { system + title }
 }
 
-struct HealthReport {
+struct HealthReport: Codable, Hashable {
     static let systems = ["Fault codes", "Fuel & air", "Ignition & idle", "Cooling", "Electrical", "Emissions"]
     let score: Int, scores: [String: Int], findings: [HealthFinding], confidence: Double
     var grade: String { letterGrade(score) }
 }
 
-struct FaultState {
+struct FaultState: Codable, Hashable {
     var stored: [String] = [], pending: [String] = [], permanent: [String] = []
     var monitors: MonitorStatus?, scannedAt: Date?
 }
@@ -74,6 +74,8 @@ struct HealthAnalyzer {
             if let o = v["o2v5"] { rearO2[1].add(o) }
         }
     }
+
+    var hasData: Bool { running > 10 }
 
     /// What's worth keeping with a trip. Averages need a fair number of warm readings behind them.
     func snapshot(_ faults: FaultState) -> TripHealth? {

@@ -32,6 +32,13 @@ import SwiftUI
         if let s = value("-screen").flatMap(Screen.init) { app.booting = false; app.screen = s }
         if let t = value("-tab") { app.carTab = CarTab.allCases.first { $0.rawValue.lowercased() == t } ?? .gauges }
         if let t = value("-tab").flatMap({ v in FuelTab.allCases.first { $0.rawValue.lowercased() == v } }) { app.fuelTab = t }
+        if a.contains("-records") {
+            Task {
+                // Shows the newest recording, whoever's car it is.
+                try? await Task.sleep(for: .seconds(2))
+                if app.carTab != .records { app.viewing = app.records.list.first }
+            }
+        }
         if a.contains("-hot") { app.heat.pretend = .serious }
         if a.contains("-history") {
             app.trips.pretend = (0..<14).map { i in

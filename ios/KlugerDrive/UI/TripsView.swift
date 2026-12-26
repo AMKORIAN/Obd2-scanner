@@ -60,6 +60,7 @@ struct TripDetail: View {
     let trip: Trip, close: () -> Void
     @State private var confirm = false
     @State private var file: URL?
+    @State private var exporting = false
     var body: some View {
         let layout = tall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         layout {
@@ -82,11 +83,13 @@ struct TripDetail: View {
                     }
                     ForEach(trip.summary.praise, id: \.self) { p in Label { Text(p).foregroundStyle(c.ink) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(c.good) }.font(.system(size: 15)) }
                     HStack {
-                        if let u = file { ShareLink(item: u) { ButtonFace(title: "Export", symbol: "square.and.arrow.up") } }
+                        if app.records.list.contains(where: { $0.id == trip.id }) { PillButton("Export", "square.and.arrow.up") { exporting = true } }
+                        else if let u = file { ShareLink(item: u) { ButtonFace(title: "Export", symbol: "square.and.arrow.up") } }
                         PillButton("Delete", "trash", tint: c.bad) { confirm = true }
                     }
                 }.padding(16)
             }.panel()
-        }.task { file = trip.exportFile() }.confirmationDialog("Delete this trip?", isPresented: $confirm, titleVisibility: .visible) { Button("Delete trip", role: .destructive) { app.trips.delete(trip); close() } }
+        }.task { file = trip.exportFile() }.confirmationDialog("Delete this trip?", isPresented: $confirm, titleVisibility: .visible) { Button("Delete trip", role: .destructive) { app.delete(trip); close() } } message: { Text("Its detailed sensor record is deleted too.") }
+            .sheet(isPresented: $exporting) { ExportSheet(list: app.records.list.filter { $0.id == trip.id }).environment(app).environment(\.palette, c) }
     }
 }

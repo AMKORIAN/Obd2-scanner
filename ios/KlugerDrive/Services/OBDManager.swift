@@ -39,6 +39,7 @@ struct CarAlert: Identifiable, Equatable {
     @ObservationIgnored private var stopReported = false
     @ObservationIgnored private var lastSave = Date()
     @ObservationIgnored let trips: TripStore
+    @ObservationIgnored let records: RecordStore
     @ObservationIgnored private let settings: Settings
     @ObservationIgnored private var elm: ELM327?
     @ObservationIgnored private var transport: OBDTransport?
@@ -58,7 +59,7 @@ struct CarAlert: Identifiable, Equatable {
     /// The driver disconnected on purpose. Kept until they tap Connect, even if the app is closed in between.
     @ObservationIgnored private var userStopped = UserDefaults.standard.bool(forKey: "stayDisconnected") { didSet { UserDefaults.standard.set(userStopped, forKey: "stayDisconnected") } }
 
-    init(settings: Settings, trips: TripStore) { self.settings = settings; self.trips = trips }
+    init(settings: Settings, trips: TripStore, records: RecordStore) { self.settings = settings; self.trips = trips; self.records = records }
 
     var isLive: Bool { state == .live }
     var engineRunning: Bool { isLive && (readings["rpm"] ?? 0) > 300 }
@@ -197,7 +198,8 @@ struct CarAlert: Identifiable, Equatable {
             faults = FaultState(); health = nil; codeError = nil
             tripFrom = Date()
             drive = DriveAnalyzer(); healthModel = HealthAnalyzer(); tripHealth = HealthAnalyzer(); trip = TripSummary(); lastLitres = 0; engineOffSince = nil
-            trips.begin()
+            beginTrip()
+            records.add(r)
             state = .live
             await scanCodes()
             try await pollLoop(e)
@@ -239,10 +241,17 @@ struct CarAlert: Identifiable, Equatable {
     }
 
     /// Saves the drive so far, so a crash can't lose it.
-    func checkpoint() { lastSave = Date(); if isLive { trips.checkpoint(drive.trip, demo: isDemo, health: healthRecord) } }
+    func checkpoint() { lastSave = Date(); if isLive { trips.checkpoint(drive.trip, demo: isDemo, health: healthRecord); records.add(trip: drive.trip, health: healthNow) } }
+
+    private func beginTrip() {
+        trips.begin()
+        records.begin(trips.current, car: CarDetails(vin: vin, link: protocolName, adapter: adapterName, demo: isDemo))
+    }
 
     /// Codes only count if they were read during this trip.
-    private var healthRecord: TripHealth? { isDemo ? nil : tripHealth.snapshot((faults.scannedAt ?? .distantPast) >= tripFrom ? faults : FaultState()) }
+    private var tripFaults: FaultState { (faults.scannedAt ?? .distantPast) >= tripFrom ? faults : FaultState() }
+    private var healthRecord: TripHealth? { isDemo ? nil : tripHealth.snapshot(tripFaults) }
+    private var healthNow: HealthReport? { tripHealth.hasData || tripFaults.scannedAt != nil ? tripHealth.evaluate(tripFaults) : nil }
 
     private func dropped() {
         poll?.cancel()
@@ -284,12 +293,12 @@ struct CarAlert: Identifiable, Equatable {
             // Coolant, voltage, fuel trims and the fuel system take turns here, so warnings and averages stay sound.
             if !medium.isEmpty { list.append(medium[mi % medium.count]); mi += 1 }
             if !slow.isEmpty, !calm || cycle % 5 == 0 { list.append(slow[si % slow.count]); si += 1 }
-            var r = readings, got = false
+            var r = readings, fresh = Readings(), got = false
             let began = Date()
             for p in list {
                 if Task.isCancelled { return }
                 do {
-                    if let d = try await e.query(1, p).first { PIDTable.decode(p, d, into: &r); got = true; reads += 1 }
+                    if let d = try await e.query(1, p).first { PIDTable.decode(p, d, into: &r); PIDTable.decode(p, d, into: &fresh); got = true; reads += 1 }
                 } catch { if e.closed { throw error } }
             }
             // iOS paused the app in the middle of that: start again rather than mix in readings from before.
@@ -301,10 +310,11 @@ struct CarAlert: Identifiable, Equatable {
             if misses > 3 { throw OBDError("The ignition looks off. I'll reconnect when the car is on.") }
             if !supported.contains(0x42), Date().timeIntervalSince(lastVolts) > 5 {
                 lastVolts = Date()
-                if let u = await e.voltage() { r.numbers["volts"] = u }
+                if let u = await e.voltage() { r.numbers["volts"] = u; fresh.numbers["volts"] = u }
             }
             if Task.isCancelled { return }
             readings = r
+            records.add(fresh)
             process()
             cycle += 1
             if cycle % 5 == 0 { record() }
@@ -329,6 +339,7 @@ struct CarAlert: Identifiable, Equatable {
             switch o {
             case .event(let e):
                 trips.mark(e)
+                records.add(event: e.label)
                 if settings.driveCoach { onSpeak?(e.label) }
             case .zeroTo100(let s): show("0–100 in \(s.formatted(.number.precision(.fractionLength(1)))) seconds", "Saved with this trip.", "stopwatch.fill", false, key: "launch")
             }
@@ -355,13 +366,14 @@ struct CarAlert: Identifiable, Equatable {
             if engineOffSince == nil { engineOffSince = now }
             if let s = engineOffSince, now.timeIntervalSince(s) > 60, trip.km > 0.2 || tripRunning {
                 finishTrip(); endTrip()
-                lastLitres = 0; trips.begin()
+                lastLitres = 0; beginTrip()
             }
         } else { engineOffSince = nil; engineTurning() }
     }
 
     /// Call this before anything is cleared: the health record is made from the readings and codes still here.
     private func finishTrip() {
+        records.finish(trip: drive.trip, health: healthNow)
         trips.finish(drive.trip, demo: isDemo, health: healthRecord)
         drive = DriveAnalyzer(); tripHealth = HealthAnalyzer(); trip = TripSummary(); tripFrom = Date()
     }
@@ -396,6 +408,7 @@ struct CarAlert: Identifiable, Equatable {
             if let d = try await e.query(1, 1).first { f.monitors = MonitorStatus(d) }
             f.scannedAt = Date()
             faults = f
+            records.add(f)
             health = healthModel.evaluate(f)
         } catch { codeError = error.localizedDescription }
     }
@@ -404,6 +417,7 @@ struct CarAlert: Identifiable, Equatable {
         guard let e = elm else { return }
         do {
             guard try await e.clearDTCs() else { codeError = "The car refused. Turn the engine off, leave the ignition on, and try again."; return }
+            records.add(event: "Codes cleared")
             healthModel = HealthAnalyzer()
             await scanCodes()
         } catch { codeError = error.localizedDescription }

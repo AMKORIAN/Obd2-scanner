@@ -98,6 +98,35 @@ func starts(automatic: Bool = true, remembered: Bool = true, onPurpose: Bool = f
 check(starts() && !starts(automatic: false) && !starts(remembered: false) && !starts(onPurpose: true) && !starts(demo: true) && !starts(busy: true), "connects by itself only when it should")
 check(ConnectRule.isCarAudio("207FM") && ConnectRule.isCarAudio(" 207 fm") && !ConnectRule.isCarAudio("IOS-Vlink") && !ConnectRule.isCarAudio(nil), "the car's Bluetooth audio is never the adapter")
 
+// Recordings and what's exported from them.
+do {
+    func line(_ t: Double, _ n: [String: Double], _ change: (inout RecordLine) -> Void = { _ in }) -> RecordLine { var l = RecordLine(t); l.n = n; change(&l); return l }
+    var lines = [RecordLine(1_000_000)]; lines[0].car = CarDetails(vin: "TEST", demo: false)
+    for i in 1...40 { lines.append(line(1_000_000 + Double(i), i % 9 == 0 ? ["rpm": 800, "coolant": 80 + Double(i)] : ["rpm": 800 + Double(i)]) { $0.la = -33.5; $0.lo = 151.25 }) }
+    var codes = RecordLine(1_000_010); codes.codes = FaultState(stored: ["P0171"], scannedAt: Date()); lines.insert(codes, at: 10)
+    var cleared = RecordLine(1_000_041); cleared.event = "Codes cleared"; lines.append(cleared)
+    var after = RecordLine(1_000_042); after.codes = FaultState(scannedAt: Date()); after.s = ["fuelsys": "Closed loop"]; lines.append(after)
+    let data = RecordLog.encode(lines), back = RecordLog.decode(data)
+    check(back.count == lines.count && back[5].n == lines[5].n && back[10].codes?.stored == ["P0171"], "a log reads back as written")
+    check(RecordLog.decode(data.dropLast(20)).count == lines.count - 1, "a cut-off log only loses its last line")
+    let r = Recording.index(back, id: UUID())!
+    check(r.rows == 40 && r.stats["rpm"]?.count == 40 && r.stats["coolant"].map { $0.count == 4 && $0.min == 89 && $0.last == 116 } == true && r.engineSeconds == 39, "lowest, highest and last values")
+    check(r.seen == ["P0171"] && r.faults.stored.isEmpty && r.events.map(\.text) == ["Codes cleared"], "codes cleared later are still on record")
+    check(r.title == "Engine running, parked", "a session without driving is kept")
+    check(Recording.index([RecordLine(5), RecordLine(9)], id: UUID()) == nil, "an empty session isn't")
+    let csv = RecordExport.readings(back, location: false).components(separatedBy: "\r\n")
+    check(csv[0] == "Time,Seconds,Fuel system status,Coolant temperature (°C),Engine speed (rpm),Event", "readings header: \(csv[0])")
+    check(csv.count == 44 && csv[1].hasSuffix(",1.0,,,801.0,") && csv[9].hasSuffix(",9.0,,89.0,800.0,"), "a cell is filled only when that reading was taken: \(csv[1])")
+    check(!csv.joined().contains("151.25") && RecordExport.readings(back, location: true).contains("-33.50000,151.25000"), "location only when asked for")
+    check(RecordExport.codes([r]).contains("P0171,\"seen earlier, gone at the end\",System too lean (Bank 1)"), "code list")
+    let sum = RecordExport.summary([r]).components(separatedBy: "\r\n").map { $0.components(separatedBy: ",").count }
+    check(sum[0] == 17 && sum[1] == 18, "one line for each session: \(sum)")   // The title has a comma of its own, inside quotes.
+    let html = RecordExport.html([r])
+    check(html.contains("P0171") && html.contains("VIN TEST") && html.contains("Coolant temperature") && !html.contains("151.25"), "report")
+    check(RecordExport.field("a \"b\", c") == "\"a \"\"b\"\", c\"", "CSV quoting")
+    var used = Set<String>(); check([RecordExport.name("x", "csv", used: &used), RecordExport.name("x", "csv", used: &used)] == ["x.csv", "x (2).csv"], "no two files share a name")
+}
+
 // Fuel: receipts laid out the way the big chains print them.
 let syd = TimeZone(identifier: "Australia/Sydney")!
 let today = FuelCheck.formatter("yyyy-MM-dd HH:mm").date(from: "2026-12-26 18:00")!
