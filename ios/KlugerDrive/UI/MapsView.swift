@@ -86,8 +86,15 @@ struct DriveMap: View {
     @MapContentBuilder private var chosenRoute: some MapContent {
         let nav = app.nav
         if let r = nav.route {
-            MapPolyline(r.polyline).stroke(.white.opacity(0.9), style: .init(lineWidth: 11, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
-            MapPolyline(r.polyline).stroke(c.route, style: .init(lineWidth: 7, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
+            MapPolyline(r.polyline).stroke(.white.opacity(0.9), style: .init(lineWidth: nav.isDriving ? 15 : 11, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
+            MapPolyline(r.polyline).stroke(c.route, style: .init(lineWidth: nav.isDriving ? 11 : 7, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
+        }
+        if nav.isDriving {
+            if nav.passed.count > 1 { MapPolyline(coordinates: nav.passed).stroke(Color(hex: 0x9AA3AF), style: .init(lineWidth: 11, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels) }
+            if nav.toTurn < 600, nav.arrow.count > 1 {
+                MapPolyline(coordinates: nav.arrow).stroke(.white, style: .init(lineWidth: 6, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
+                MapPolyline(coordinates: nav.arrowHead).stroke(.white, style: .init(lineWidth: 6, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
+            }
         }
         if nav.phase == .choosing, nav.labels.count == nav.routes.count {
             ForEach(Array(nav.routes.enumerated()), id: \.offset) { i, r in
@@ -119,7 +126,7 @@ struct DriveMap: View {
         let nav = app.nav, v = max(0, l.speed)
         guard nav.isDriving else { return 1500 + v * 30 }
         // Closer in as a turn comes up, so it's clear which street to take.
-        return (900 + v * 32) * max(0.6, min(1, nav.toTurn / 400))
+        return (560 + v * 36) * max(0.42, min(1, nav.toTurn / 350))
     }
     private func track(quick: Bool = false) {
         guard following, let l = app.location.location else { return }
@@ -217,7 +224,7 @@ struct MapPane: View {
             if driving { return EdgeInsets(top: home ? 170 : 300, leading: 0, bottom: 70, trailing: 0) }
             return EdgeInsets(top: 0, leading: 0, bottom: searching ? s.height * (home ? 0.6 : 0.42) : 0, trailing: 0)
         }
-        if home { return driving ? EdgeInsets(top: 116, leading: 0, bottom: 0, trailing: 0) : EdgeInsets(top: 0, leading: searching ? side + 12 : 0, bottom: 0, trailing: searching ? 60 : 0) }
+        if home { return driving ? EdgeInsets(top: 130, leading: 0, bottom: 0, trailing: 0) : EdgeInsets(top: 0, leading: searching ? side + 12 : 0, bottom: 0, trailing: searching ? 60 : 0) }
         return EdgeInsets(top: driving ? 120 : 0, leading: side + 14, bottom: 0, trailing: 0)
     }
     private var controlsTop: CGFloat {
@@ -395,19 +402,19 @@ struct TurnCard: View {
         let nav = app.nav
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: small ? 10 : 15) {
-                Image(systemName: nav.turn?.symbol ?? "arrow.up").font(.system(size: small ? 32 : 40, weight: .medium)).frame(width: small ? 40 : 50)
+                Image(systemName: nav.turn?.symbol ?? "arrow.up").font(.system(size: small ? 36 : 42, weight: .semibold)).frame(width: small ? 44 : 52)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(nav.rerouting ? "Finding a new way" : Maneuver.distance(nav.toTurn)).font(.dial(small ? 24 : 28)).contentTransition(.numericText())
-                    Text(nav.turn?.text ?? "Follow the route").font(.system(size: small ? 15 : 17, weight: .medium)).lineLimit(2).minimumScaleFactor(0.85).opacity(0.92)
+                    Text(nav.rerouting ? "Finding a new way" : Maneuver.distance(nav.toTurn)).font(.dial(small ? 28 : 32, .semibold)).contentTransition(.numericText())
+                    Text(nav.turn?.text ?? "Follow the route").font(.system(size: small ? 17 : 19, weight: .medium)).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }.padding(small ? 11 : 16)
-            if !small, let a = nav.after {
+            if let a = nav.after, !small || nav.toTurn < 400 {
                 HStack(spacing: 8) { Text("Then"); Image(systemName: a.symbol).fontWeight(.bold); Text(a.text).lineLimit(1) }
-                    .font(.system(size: 14)).padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(c.raised.opacity(0.7))
+                    .font(.system(size: 14)).padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.18))
             }
         }
-        .foregroundStyle(c.ink).background(c.panel).clipShape(.rect(cornerRadius: small ? 16 : 18, style: .continuous)).shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+        .foregroundStyle(.white).background(Color(hex: 0x2B57D0)).clipShape(.rect(cornerRadius: small ? 16 : 18, style: .continuous)).shadow(color: .black.opacity(0.25), radius: 10, y: 4)
     }
 }
 
@@ -476,6 +483,10 @@ struct RouteChooser: View {
         VStack(spacing: 0) {
             PanelHeader(title: nav.destination?.name ?? "") { nav.close() }
             if nav.busy { HStack(spacing: 10) { ProgressView(); Text("Finding routes").foregroundStyle(c.dim) }.font(.system(size: 16)).padding(24) }
+            tolls
+            if app.settings.avoidTolls, !nav.routes.isEmpty, nav.routes.allSatisfy(\.hasTolls) {
+                Text("Every route there has a toll.").font(.system(size: 14)).foregroundStyle(c.warn).padding(.horizontal, 14).padding(.bottom, 7).frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let e = nav.error { Text(e).font(.system(size: 15)).foregroundStyle(c.bad).padding(16) }
             ScrollView {
                 VStack(spacing: 7) {
@@ -495,12 +506,12 @@ struct RouteChooser: View {
                     if let d = nav.destination {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 7) {
+                                PillButton("Apple Maps", "arrow.up.forward.app") { nav.openInAppleMaps(d) }
                                 if #available(iOS 18, *), let m = nav.item { PillButton("Details", "info.circle") { details = m } }
                                 if let n = nav.item?.phoneNumber { PillButton("Call", "phone") { Phone.call(n) } }
                                 if app.settings.saved.contains(d) { PillButton("Saved", "star.fill") { app.settings.saved.removeAll { $0 == d } } } else { PillButton("Save", "star") { app.settings.saved.append(d) } }
                                 PillButton("Set as home", "house") { app.settings.home = d }
                                 PillButton("Set as work", "briefcase") { app.settings.work = d }
-                                PillButton("Apple Maps", "arrow.up.forward.app") { nav.openInAppleMaps(d) }
                             }
                         }
                     }
@@ -519,6 +530,21 @@ struct RouteChooser: View {
                 }.padding(10)
             }
         }.modifier(PlaceDetails(item: $details))
+    }
+    /// Finds the routes again straight away, so the difference in time is easy to see.
+    private var tolls: some View {
+        let on = app.settings.avoidTolls
+        return Button {
+            app.settings.avoidTolls.toggle()
+            if let d = app.nav.destination { Task { await app.nav.choose(d, item: app.nav.item) } }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "dollarsign.circle").font(.system(size: 19, weight: .light))
+                Text("Avoid tolls").font(.system(size: 16, weight: .medium))
+                Spacer()
+                Capsule().fill(on ? c.fill : c.dim.opacity(0.45)).frame(width: 46, height: 28).overlay(alignment: on ? .trailing : .leading) { Circle().fill(.white).padding(3) }
+            }.foregroundStyle(c.ink).padding(.horizontal, 13).frame(height: 46).background(c.raised, in: .rect(cornerRadius: 12, style: .continuous))
+        }.buttonStyle(Press()).accessibilityLabel("Avoid tolls").accessibilityValue(on ? "On" : "Off").padding(.horizontal, 10).padding(.bottom, 7)
     }
     private func fuel(_ r: MKRoute) -> String {
         let l = r.distance / 100_000 * app.settings.economy

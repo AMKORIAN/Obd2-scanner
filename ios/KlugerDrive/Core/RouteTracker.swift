@@ -56,6 +56,17 @@ struct RouteTracker {
         return near.map { $0.fix.offset < any.fix.offset ? $0.fix : any.fix } ?? any.fix
     }
 
+    /// The piece of the line between two distances along it.
+    func slice(from a: Double, to b: Double) -> [CLLocationCoordinate2D] {
+        let a = max(0, a), b = min(total, b)
+        guard b > a, let p = position(at: a), let q = position(at: b) else { return [] }
+        return [p.coordinate] + points.indices.filter { distances[$0] > a && distances[$0] < b }.map { points[$0] } + [q.coordinate]
+    }
+    static func offset(_ c: CLLocationCoordinate2D, metres: Double, bearing: Double) -> CLLocationCoordinate2D {
+        let r = bearing * .pi / 180
+        return .init(latitude: c.latitude + metres * cos(r) / 111_320, longitude: c.longitude + metres * sin(r) / (111_320 * cos(c.latitude * .pi / 180)))
+    }
+
     func position(at metres: Double) -> (coordinate: CLLocationCoordinate2D, bearing: Double)? {
         guard points.count > 1 else { return nil }
         let i = max(0, min(points.count - 2, (distances.firstIndex { $0 > metres } ?? points.count - 1) - 1))

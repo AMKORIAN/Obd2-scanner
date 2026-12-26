@@ -24,6 +24,10 @@ import SwiftUI
     private(set) var turn: Turn?
     private(set) var after: Turn?
     private(set) var toTurn = 0.0
+    /// The stretch just driven, drawn in grey, and the arrow painted over the next turn.
+    private(set) var passed: [CLLocationCoordinate2D] = []
+    private(set) var arrow: [CLLocationCoordinate2D] = []
+    private(set) var arrowHead: [CLLocationCoordinate2D] = []
     private(set) var remaining = 0.0
     private(set) var remainingTime = 0.0
     private(set) var snapped: CLLocationCoordinate2D?
@@ -209,7 +213,7 @@ import SwiftUI
         stopPreview()
         searchID += 1; busy = false; paused = nil; onward = nil; item = nil
         phase = .idle; routes = []; results = []; destination = nil; turn = nil; after = nil; snapped = nil; snappedBearing = nil
-        rerouting = false; query = ""; error = nil
+        passed = []; arrow = []; arrowHead = []; rerouting = false; query = ""; error = nil
         location.setBackground(false)
     }
 
@@ -246,6 +250,16 @@ import SwiftUI
         pace = r.distance > 0 ? r.expectedTravelTime / r.distance : 0
         remaining = r.distance; remainingTime = r.expectedTravelTime
         turn = turns.first; after = turns.dropFirst().first; toTurn = turn?.end ?? 0
+        passed = []; aim(turn)
+    }
+
+    private func aim(_ t: Turn?) {
+        arrow = []; arrowHead = []
+        // Nothing to point at on the last step: the flag marks the destination.
+        guard let t, t.end < tracker.total - 40 else { return }
+        arrow = tracker.slice(from: t.end - 32, to: t.end + 34)
+        guard let tip = tracker.position(at: t.end + 38) else { return }
+        arrowHead = [RouteTracker.offset(tip.coordinate, metres: 15, bearing: tip.bearing + 145), tip.coordinate, RouteTracker.offset(tip.coordinate, metres: 15, bearing: tip.bearing - 145)]
     }
 
     func update(_ l: CLLocation) {
@@ -268,6 +282,8 @@ import SwiftUI
 
         let i = turns.firstIndex { $0.end > fix.along + 8 } ?? turns.count - 1
         guard turns.indices.contains(i) else { return }
+        passed = tracker.slice(from: fix.along - 1500, to: fix.along)
+        if turn != turns[i] { aim(turns[i]) }
         turn = turns[i]; after = turns.indices.contains(i + 1) ? turns[i + 1] : nil
         toTurn = max(0, turns[i].end - fix.along)
         announce(i, speed: max(0, l.speed))

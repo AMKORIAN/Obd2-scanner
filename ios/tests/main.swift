@@ -42,6 +42,11 @@ let fix = t.update(mid.coordinate)!
 check(abs(fix.along - 250) < 2 && fix.offset < 1 && abs(fix.bearing) < 1, "progress on first leg")
 let f2 = t.update(t.position(at: 800)!.coordinate)!
 check(abs(f2.along - 800) < 3 && abs(f2.bearing - 90) < 1, "progress on second leg")
+let bend = t.slice(from: 468, to: 534)
+check(bend.count == 3 && abs(RouteTracker.metres(bend[0], bend[1]) - 32) < 1 && abs(RouteTracker.metres(bend[1], bend[2]) - 34) < 1, "turn arrow follows the corner")
+check(t.slice(from: -900, to: 100).count == 2 && t.slice(from: 1200, to: 1300).isEmpty, "slices stay on the route")
+let east = RouteTracker.offset(b, metres: 50, bearing: 90)
+check(abs(RouteTracker.metres(b, east) - 50) < 0.5 && abs(RouteTracker.bearing(b, east) - 90) < 1, "offset point")
 check(t.update(.init(latitude: -33.87, longitude: 151.21))!.offset > 500, "off route")
 check(Maneuver.spoken("Turn left onto Macquarie St") == "Turn left onto Macquarie Street", "speech expands St")
 check(Maneuver.symbol("At the roundabout, take the second exit") == "arrow.clockwise", "roundabout symbol")

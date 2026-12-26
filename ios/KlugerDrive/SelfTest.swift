@@ -49,6 +49,9 @@ import SwiftUI
 
         if let goal {
             await nav.choose(goal); note(!nav.routes.isEmpty, "\(nav.routes.count) routes offered")
+            app.settings.avoidTolls = true; await nav.choose(goal)
+            note(!nav.routes.isEmpty && !nav.routes.contains(where: \.hasTolls), "avoids tolls (\(nav.routes.count) routes)"); app.settings.avoidTolls = false
+            await nav.choose(goal)
             nav.start(preview: true)
             let whole = nav.remaining
             try? await Task.sleep(for: .seconds(25))
