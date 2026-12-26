@@ -161,7 +161,7 @@ enum ReceiptParser {
 
     /// Letters that printers and cameras confuse with digits are put right, but only inside a number.
     private static func figures(_ row: String, _ i: Int) -> [Figure] {
-        guard let re = try? NSRegularExpression(pattern: #"(?<![0-9A-Z.,/:-])([0-9OIL]{1,4}) ?[.,] ?([0-9OIL]{1,3})(?![0-9.,/:])"#) else { return [] }
+        guard let re = try? NSRegularExpression(pattern: #"(?<![0-9A-Z.,/:-])([0-9OIL]{1,4}) ?[.,] ?([0-9OIL]{1,3})(?![0-9.,:]|/(?!\s*L))"#) else { return [] }
         let ns = row as NSString
         return re.matches(in: row, range: NSRange(location: 0, length: ns.length)).compactMap { m in
             func fix(_ n: Int) -> String { ns.substring(with: m.range(at: n)).replacingOccurrences(of: "O", with: "0").replacingOccurrences(of: "I", with: "1") }
