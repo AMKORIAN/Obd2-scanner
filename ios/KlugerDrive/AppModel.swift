@@ -19,6 +19,8 @@ enum Screen: String, CaseIterable, Identifiable {
 enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", codes = "Codes", sensors = "Sensors", service = "Service" }
 
 @MainActor @Observable final class AppModel {
+    static let shared = AppModel()
+
     let settings = Settings()
     let trips = TripStore()
     let location = LocationService()
@@ -137,7 +139,8 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         location.start(); contacts.start(); calendar.start(); obd.resume()
         Task {
             // Spotify may need the screen for a second, and only an app that's fully open can hand over to it.
-            for _ in 0..<40 where UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(100)) }
+            // Siri can also wake the app without showing it, and that shouldn't start the music.
+            while UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(150)) }
             music.start()
         }
         Task { [weak self] in
@@ -203,7 +206,9 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     // MARK: Voice
 
-    func handle(_ text: String) async -> String {
+    func handle(_ text: String) async -> String { await perform(VoiceCommand.parse(text)) }
+
+    func perform(_ command: VoiceCommand) async -> String {
         func start(_ p: Place?) async -> String {
             guard let p else { return "I couldn't find that place." }
             await go(to: p)
@@ -211,7 +216,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
             nav.start()
             return ""
         }
-        switch VoiceCommand.parse(text) {
+        switch command {
         case .navigate(let q):
             if let p = settings.saved.first(where: { $0.name.lowercased() == q.lowercased() }) { return await start(p) }
             return await start(await nav.bestMatch(q))
@@ -237,17 +242,12 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         case .next: music.next(); return ""
         case .previous: music.previous(); return ""
         case .fuel:
-            guard let f = obd.fuelPercent else { return obd.isLive ? "Your Kluger doesn't report its fuel level. Tap Filled up on the Gauges screen and I'll track it from there." : "Connect the car first." }
-            return "About \(Int(f)) percent, good for roughly \(Int(obd.rangeKm ?? 0)) kilometres."
+            return await fuelReply()
         case .engine:
-            guard obd.isLive else { return "I'm not connected to the car." }
-            openCar(.health)
-            let warm = obd.value("coolant").map { " Coolant is \(Int($0)) degrees." } ?? ""
-            guard let h = obd.health else { return "Still checking." + warm }
-            let worst = h.findings.first { $0.level == .critical || $0.level == .warning }
-            return "Health score \(h.score) out of 100.\(warm) " + (worst.map { "Main thing to look at: \($0.title)." } ?? "Nothing needs attention.")
+            if obd.isLive { openCar(.health) }
+            return await healthReply()
         case .codes:
-            guard obd.isLive else { return "I'm not connected to the car." }
+            guard obd.isLive else { return notConnected }
             openCar(.codes)
             guard obd.faults.scannedAt != nil else { return obd.codeError ?? "Still reading the codes. Ask me again in a moment." }
             let all = obd.faults.stored + obd.faults.pending
@@ -267,5 +267,48 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         case .hud: open(.headup); return ""
         case .unknown(let s): return "I heard “\(s)”. Try “take me home”, “find petrol” or “how's my car”."
         }
+    }
+
+    private var notConnected: String {
+        switch obd.state {
+        case .connecting, .scanning: "I'm still connecting to the car. Ask me again in a moment."
+        case .live: "The car has stopped answering, so I have no current readings."
+        default: "I'm not connected to the car."
+        }
+    }
+    private var demoNote: String { obd.isDemo ? "This is the demo car. " : "" }
+
+    private func healthReply() async -> String {
+        guard await obd.fresh() else { return notConnected }
+        let warm = obd.value("coolant").map { " Coolant is \(Int($0)) degrees." } ?? ""
+        guard let h = obd.health else { return demoNote + "Still checking." + warm }
+        let worst = h.findings.first { $0.level == .critical || $0.level == .warning }
+        return demoNote + "Health score \(h.score) out of 100.\(warm) " + (worst.map { "Main thing to look at: \($0.title)." } ?? "Nothing needs attention.")
+    }
+
+    private func fuelReply() async -> String {
+        guard await obd.fresh(pid: 0x2F, key: "fuelLevel") else {
+            // The tank is worked out from the last fill-up and the driving since, so it's still a fair guess.
+            guard let l = settings.tankLitres else { return notConnected }
+            return notConnected + " Going by your last fill-up, there's an estimated \(Int(l / Kluger.tankLitres * 100)) percent, or roughly \(Int(l / max(6, settings.economy) * 100)) kilometres."
+        }
+        guard let f = obd.fuelPercent else { return demoNote + "Your Kluger doesn't report its fuel level. Tap Filled up on the Gauges screen and I'll track it from there." }
+        return demoNote + "About \(Int(f)) percent, good for roughly \(Int(obd.rangeKm ?? 0)) kilometres."
+    }
+
+    /// The same commands, asked through Siri. Questions are answered without changing what's on the screen.
+    func siri(_ command: VoiceCommand) async -> String {
+        switch command {
+        case .fuel: return await fuelReply()
+        case .engine: return await healthReply()
+        default: break
+        }
+        speaker.letSiriFinish()
+        // The app may only just have opened, and routes start from here.
+        if command != .parked, await location.fresh(within: 30, wait: 8) == nil, location.location == nil {
+            return "I can't tell where you are yet. Check that Kluger Drive is allowed to use your location."
+        }
+        let said = await perform(command)
+        return said.isEmpty ? "On our way." : said
     }
 }

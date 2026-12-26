@@ -62,6 +62,20 @@ struct CarAlert: Identifiable, Equatable {
     var simulator: SimTransport? { transport as? SimTransport }
     func value(_ k: String) -> Double? { readings[k] }
 
+    @ObservationIgnored private var lastReading = Date.distantPast
+    /// True once the car has answered in the last few seconds. iOS can pause the app, and then the readings are old.
+    /// Waits a little for new ones, and for the reading named by `key` if the car has it.
+    func fresh(pid: Int? = nil, key: String? = nil, wait: Double = 8) async -> Bool {
+        let end = Date().addingTimeInterval(wait)
+        while isLive {
+            if Date().timeIntervalSince(lastReading) < 10, pid.map({ !supported.contains($0) }) ?? true || key.map({ readings[$0] != nil }) ?? true { return true }
+            guard Date() < end else { return false }
+            try? await Task.sleep(for: .milliseconds(250))
+            if Task.isCancelled { return false }
+        }
+        return false
+    }
+
     /// Battery voltage: from the engine computer when it reports one, otherwise from the adapter's own meter.
     var volts: Double? { readings["volts"] }
 
@@ -258,13 +272,17 @@ struct CarAlert: Identifiable, Equatable {
             if !medium.isEmpty { list.append(medium[mi % medium.count]); mi += 1 }
             if !slow.isEmpty { list.append(slow[si % slow.count]); si += 1 }
             var r = readings, got = false
+            let began = Date()
             for p in list {
                 if Task.isCancelled { return }
                 do {
                     if let d = try await e.query(1, p).first { PIDTable.decode(p, d, into: &r); got = true; reads += 1 }
                 } catch { if e.closed { throw error } }
             }
+            // iOS paused the app in the middle of that: start again rather than mix in readings from before.
+            if Date().timeIntervalSince(began) > 60 { readings.numbers = [:]; continue }
             misses = got ? 0 : misses + 1
+            if got { lastReading = Date() }
             // Turning the key off silences the engine computer at once.
             if misses == 1 { engineMayHaveStopped() }
             if misses > 3 { throw OBDError("The ignition looks off. I'll reconnect when the car is on.") }

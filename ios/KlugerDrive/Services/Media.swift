@@ -15,7 +15,19 @@ import SwiftUI
 
     override init() { super.init(); synth.delegate = self }
 
+    /// While Siri is talking, only the latest line is kept, and said once Siri has finished.
+    private var later: String?, waiting = false
+    func letSiriFinish(_ seconds: Double = 5) {
+        waiting = true
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            waiting = false
+            if let s = later { later = nil; say(s) }
+        }
+    }
+
     func say(_ s: String, always: Bool = false) {
+        if waiting { later = s; return }
         guard always || !hold else { return }
         let a = AVAudioSession.sharedInstance()
         try? a.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])

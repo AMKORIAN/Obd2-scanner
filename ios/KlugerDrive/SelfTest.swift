@@ -149,7 +149,9 @@ import SwiftUI
         note(TripStore().trips.count == app.trips.trips.count, "trips are read back from storage")
         app.settings.paint = .blue; note(Settings().paint == .blue, "settings are kept"); app.settings.paint = .silver
         note(obd.value("speed") == nil, "no old readings after disconnecting")
+        for q in [VoiceCommand.engine, .fuel] { let a = await app.siri(q); note(a.hasPrefix("I'm not connected to the car."), "Siri while not connected: \(a)") }
         obd.startDemo(); note(await until(30) { obd.isLive }, "connects again")
+        for q in [VoiceCommand.engine, .fuel] { let a = await app.siri(q); note(a.hasPrefix("This is the demo car. "), "Siri with the demo car: \(a)") }
         lines.append("DONE"); note(true, "finished")
     }
 }

@@ -1,7 +1,8 @@
 import SwiftUI
 
 @main struct KlugerDriveApp: App {
-    @State private var app = AppModel()
+    /// Siri uses the same one.
+    @State private var app = AppModel.shared
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {

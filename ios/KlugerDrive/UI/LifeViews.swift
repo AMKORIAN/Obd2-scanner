@@ -341,6 +341,10 @@ struct SettingsView: View {
                     Picker("Fuel", selection: $s.fuelKind) { ForEach(FuelKind.allCases) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
                     HStack { Text("Petrol prices"); Spacer(); if app.fuel.hasKey { PillButton("Remove key") { app.fuel.forgetKey() } } else { PillButton("Set up") { app.fuelTab = .prices; app.open(.fuel) } } }.frame(minHeight: 44)
                 }
+                section("Siri") {
+                    Text("Say “Hey Siri”, then one of these:").foregroundStyle(c.dim)
+                    ForEach(["How's my Kluger", "Kluger fuel range", "Take me home with Kluger", "Find petrol with Kluger", "Where did I park my Kluger"], id: \.self) { Text("“\($0)”").frame(minHeight: 30) }
+                }
                 section("Kluger") {
                     Toggle("Connect automatically", isOn: $s.autoConnect).frame(minHeight: 44)
                     row("Adapter", app.obd.isLive ? app.obd.adapterName : app.obd.statusText)
