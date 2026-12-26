@@ -12,7 +12,11 @@ jobs:
   app:
     strategy:
       fail-fast: false
-      matrix: { os: [macos-15-intel, macos-26] }
+      matrix:
+        os: [macos-15-intel]
+        part: [0, 1, 2, 3]
+        parts: [4]
+        include: [{ os: macos-15, part: 0, parts: 1 }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -27,10 +31,11 @@ jobs:
           set -o pipefail
           xcodebuild -project ios/KlugerDrive.xcodeproj -scheme KlugerDrive -configuration Debug -sdk iphonesimulator -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD" | sort -u
       - name: Screenshots
-        run: ios/scripts/shots.sh /tmp/dd/Build/Products/Debug-iphonesimulator/KlugerDrive.app /tmp/shots
+        timeout-minutes: 14
+        run: ios/scripts/shots.sh /tmp/dd/Build/Products/Debug-iphonesimulator/KlugerDrive.app /tmp/shots ${{ matrix.part }} ${{ matrix.parts }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "shots-${{ matrix.os }}", path: /tmp/shots }
+        with: { name: "shots-${{ matrix.os }}-${{ matrix.part }}", path: /tmp/shots }
   device:
     runs-on: macos-15-intel
     timeout-minutes: 30

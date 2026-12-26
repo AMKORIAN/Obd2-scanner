@@ -1,19 +1,23 @@
 #!/bin/bash
-# Builds screenshots of the app on a simulator. Usage: shots.sh <app path> <out dir>
+# Takes screenshots of the app on a simulator. Usage: shots.sh <app path> <out dir> [part] [parts]
 set -u
-APP=$1; OUT=$2; ID=app.klugerdrive.ios; mkdir -p "$OUT"
-RT=$(xcrun simctl list runtimes | grep -oE "com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+" | tail -1)
-DEV=$(xcrun simctl create shots "iPhone 17 Pro" "$RT" 2>/dev/null || xcrun simctl create shots "iPhone 16 Pro" "$RT"); echo "$RT"
-xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" >/dev/null
-xcrun simctl install "$DEV" "$APP"
-for p in location contacts calendar microphone media-library; do xcrun simctl privacy "$DEV" grant $p $ID || true; done
-xcrun simctl location "$DEV" set -33.8737,151.2069
+APP=$1; OUT=$2; PART=${3:-0}; PARTS=${4:-1}; ID=app.klugerdrive.ios; mkdir -p "$OUT"
+t() { local s=$1; shift; perl -e 'alarm shift; exec @ARGV' "$s" "$@"; }
+say() { echo "$(date +%T) $*"; }
+RT=$(xcrun simctl list runtimes | grep -oE "com.apple.CoreSimulator.SimRuntime.iOS-18-[0-9]+" | tail -1)
+DEV=$(xcrun simctl create shots "iPhone 16 Pro" "$RT"); say "$RT"
+xcrun simctl boot "$DEV"; t 420 xcrun simctl bootstatus "$DEV" >/dev/null; say booted
+t 120 xcrun simctl install "$DEV" "$APP"; say installed
+for p in location contacts calendar microphone media-library; do t 30 xcrun simctl privacy "$DEV" grant $p $ID || true; done
+t 30 xcrun simctl location "$DEV" set -33.8737,151.2069
+N=0
 shot() { # name wait args...
-  local n=$1 w=$2; shift 2
-  xcrun simctl terminate "$DEV" $ID 2>/dev/null
-  xcrun simctl launch "$DEV" $ID "$@" >/dev/null; sleep "$w"
-  xcrun simctl io "$DEV" screenshot "$OUT/$n.png" >/dev/null 2>&1 || echo "no shot $n"
-  xcrun simctl spawn "$DEV" launchctl list | grep -q $ID || echo "CRASHED on $n"
+  local n=$1 w=$2; shift 2; N=$((N+1)); [ $(( (N-1) % PARTS )) -eq "$PART" ] || return 0
+  t 20 xcrun simctl terminate "$DEV" $ID 2>/dev/null
+  t 90 xcrun simctl launch "$DEV" $ID "$@" >/dev/null; sleep "$w"
+  t 60 xcrun simctl io "$DEV" screenshot "$OUT/$n.png" >/dev/null 2>&1 || echo "no shot $n"
+  t 30 xcrun simctl spawn "$DEV" launchctl list | grep -q $ID || echo "CRASHED on $n"
+  say "$n"
 }
 source "$(dirname "$0")/shotlist.sh"
-ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i kluger && cp ~/Library/Logs/DiagnosticReports/Kluger* "$OUT"/ || true
+cp ~/Library/Logs/DiagnosticReports/Kluger* "$OUT"/ 2>/dev/null || true
