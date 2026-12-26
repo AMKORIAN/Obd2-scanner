@@ -5,9 +5,12 @@ on:
     paths: ["ios/**", ".github/workflows/ios.yml"]
 permissions:
   contents: read
+concurrency:
+  group: ios
+  cancel-in-progress: true
 jobs:
-  build:
-    runs-on: macos-15
+  app:
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -19,13 +22,18 @@ jobs:
         if: always()
         run: |
           set -o pipefail
-          xcodebuild -project ios/KlugerDrive.xcodeproj -scheme KlugerDrive -configuration Debug -sdk iphonesimulator -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning: (var|unre|call)|BUILD|\*\*" | sort -u
-      - name: Build for a real iPhone
-        run: |
-          set -o pipefail
-          xcodebuild -project ios/KlugerDrive.xcodeproj -scheme KlugerDrive -configuration Release -sdk iphoneos -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD" | sort -u
+          xcodebuild -project ios/KlugerDrive.xcodeproj -scheme KlugerDrive -configuration Debug -sdk iphonesimulator -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD" | sort -u
       - name: Screenshots
         run: ios/scripts/shots.sh /tmp/dd/Build/Products/Debug-iphonesimulator/KlugerDrive.app /tmp/shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: /tmp/shots }
+  device:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for a real iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/KlugerDrive.xcodeproj -scheme KlugerDrive -configuration Release -sdk iphoneos -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD" | sort -u

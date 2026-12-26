@@ -2,7 +2,8 @@
 # Builds screenshots of the app on a simulator. Usage: shots.sh <app path> <out dir>
 set -u
 APP=$1; OUT=$2; ID=app.klugerdrive.ios; mkdir -p "$OUT"
-DEV=$(xcrun simctl create shots "iPhone 16 Pro" com.apple.CoreSimulator.SimRuntime.iOS-18-5)
+RT=$(xcrun simctl list runtimes | grep -oE "com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+" | tail -1)
+DEV=$(xcrun simctl create shots "iPhone 17 Pro" "$RT"); echo "$RT"
 xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" >/dev/null
 xcrun simctl install "$DEV" "$APP"
 for p in location contacts calendar microphone media-library; do xcrun simctl privacy "$DEV" grant $p $ID || true; done
