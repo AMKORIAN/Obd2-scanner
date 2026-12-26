@@ -12,7 +12,11 @@ import SwiftUI
     private(set) var results: [MKMapItem] = []
     private(set) var resultsTitle = ""
     private(set) var destination: Place?
+    /// Apple's own record of the destination, with its phone number and opening hours, when it came from a search.
+    private(set) var item: MKMapItem?
     private(set) var routes: [MKRoute] = []
+    /// Where each route is furthest from the others, which is the clearest spot for its label.
+    private(set) var labels: [CLLocationCoordinate2D] = []
     private(set) var selected = 0
     private(set) var busy = false
     var error: String?
@@ -45,6 +49,8 @@ import SwiftUI
     @ObservationIgnored private var searchID = 0
     /// The trip under way when another place was looked up, so closing the search carries on with it.
     private(set) var paused: (place: Place, route: MKRoute)?
+    /// Where to carry on to after a stop on the way.
+    private(set) var onward: Place?
 
     init(location: LocationService, settings: Settings) {
         self.location = location; self.settings = settings
@@ -88,7 +94,7 @@ import SwiftUI
             guard id == searchID else { return }
             if let me = location.location { items.sort { me.distance(from: $0.placemark.location ?? me) < me.distance(from: $1.placemark.location ?? me) } }
             query = ""
-            if items.count == 1, let only = items.first { await choose(Self.place(only)); return }
+            if items.count == 1, let only = items.first { await choose(Self.place(only), item: only); return }
             if items.isEmpty { error = "Nothing found for \(title)."; return }
             pauseTrip()
             results = Array(items.prefix(12)); resultsTitle = title; destination = nil; routes = []
@@ -122,20 +128,35 @@ import SwiftUI
 
     // MARK: Routes
 
-    func choose(_ p: Place) async {
+    func choose(_ p: Place, item: MKMapItem? = nil) async {
         pauseTrip()
         searchID += 1
         let id = searchID
-        destination = p; routes = []; selected = 0; phase = .choosing; error = nil
+        destination = p; self.item = item; routes = []; labels = []; selected = 0; phase = .choosing; error = nil
         busy = true
         defer { if id == searchID { busy = false } }
         guard location.location != nil else { error = "Waiting for your location. Check that Location is allowed for Kluger Drive in iPhone Settings, then try again."; return }
         do {
             let found = try await directions(to: p)
             guard id == searchID, phase == .choosing else { return }
+            labels = Self.labels(for: found)
             routes = found
             if found.isEmpty { error = "Apple Maps couldn't find a driving route there." }
         } catch { if id == searchID { self.error = "Apple Maps couldn't find a driving route there." } }
+    }
+
+    private static func labels(for routes: [MKRoute]) -> [CLLocationCoordinate2D] {
+        let lines = routes.map { r in
+            let n = r.polyline.pointCount, p = r.polyline.points()
+            return stride(from: 0, to: n, by: max(1, n / 80)).map { p[$0].coordinate }
+        }
+        return lines.enumerated().map { i, line in
+            let middle = line.count > 4 ? Array(line[(line.count / 5)..<(line.count * 4 / 5)]) : line
+            let others = lines.enumerated().filter { $0.offset != i }.flatMap(\.element)
+            guard !others.isEmpty else { return middle[middle.count / 2] }
+            func gap(_ c: CLLocationCoordinate2D) -> Double { others.map { RouteTracker.metres(c, $0) }.min() ?? 0 }
+            return middle.map { ($0, gap($0)) }.max { $0.1 < $1.1 }?.0 ?? line[0]
+        }
     }
 
     private func directions(to p: Place, alternatives: Bool = true) async throws -> [MKRoute] {
@@ -177,7 +198,7 @@ import SwiftUI
     func close() {
         guard let p = paused, phase == .results || phase == .choosing else { cancel(); return }
         searchID += 1; busy = false; error = nil; results = []; query = ""
-        paused = nil
+        paused = nil; item = nil
         destination = p.place; routes = [p.route]; selected = 0
         begin(p.route)
         phase = .driving
@@ -186,7 +207,7 @@ import SwiftUI
 
     func cancel() {
         stopPreview()
-        searchID += 1; busy = false; paused = nil
+        searchID += 1; busy = false; paused = nil; onward = nil; item = nil
         phase = .idle; routes = []; results = []; destination = nil; turn = nil; after = nil; snapped = nil; snappedBearing = nil
         rerouting = false; query = ""; error = nil
         location.setBackground(false)
@@ -194,9 +215,11 @@ import SwiftUI
 
     // MARK: Guidance
 
-    func start(preview: Bool = false) {
+    /// With `stop`, the trip already under way carries on after this place.
+    func start(preview: Bool = false, stop: Bool = false) {
         guard let r = route, let d = destination else { return }
         settings.remember(d)
+        onward = stop ? onward ?? paused?.place : nil
         paused = nil
         begin(r)
         previewDrive = preview
@@ -226,6 +249,7 @@ import SwiftUI
     }
 
     func update(_ l: CLLocation) {
+        if phase == .arrived, onward != nil, l.speed > 5, let d = destination, (distance(to: d) ?? 0) > 150 { Task { await carryOn() }; return }
         guard phase == .driving, let fix = tracker.update(l.coordinate) else { return }
         if fix.offset > 50 {
             snapped = nil; snappedBearing = nil
@@ -256,13 +280,23 @@ import SwiftUI
     }
 
     private func arrive() {
-        speak?("You have arrived at \(destination?.name ?? "your destination").")
-        stopPreview(); location.setBackground(false)
+        speak?("You have arrived at \(destination?.name ?? "your destination").\(onward.map { " I'll carry on to \($0.name) when you drive off." } ?? "")")
+        stopPreview()
         phase = .arrived
+        guard onward == nil else { return }
+        location.setBackground(false)
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(60))
             if let self, self.phase == .arrived { self.cancel() }
         }
+    }
+
+    /// Back on the way after a stop.
+    func carryOn() async {
+        guard let p = onward else { return }
+        onward = nil
+        await choose(p)
+        if route != nil, destination == p, phase == .choosing { start() }
     }
 
     private func announce(_ i: Int, speed: Double) {

@@ -56,10 +56,17 @@ import SwiftUI
             await nav.choose(goal); note(!app.location.simulated && !nav.previewDrive, "choosing again ends the preview")
             nav.cancel()
         } else { note(false, "no destination, so routes and preview weren't tested") }
-        if let near {
-            await nav.choose(near); nav.start(preview: true)
+        app.open(.dashboard)
+        await app.nearby("petrol station", "Petrol")
+        note(app.screen == .dashboard && nav.phase == .results, "finds petrol without leaving the dashboard"); nav.close()
+        if let near, let goal {
+            await nav.choose(goal); nav.start(); await nav.choose(near)
+            nav.start(preview: true, stop: true)
+            note(nav.destination == near && nav.onward == goal, "adds a stop on the way")
             note(await until(150) { nav.phase == .arrived }, "arrives at \(near.name)")
-            note(!app.location.simulated, "GPS is back after arriving"); nav.cancel()
+            note(!app.location.simulated, "GPS is back after arriving")
+            await nav.carryOn(); note(nav.isDriving && nav.destination == goal && nav.onward == nil, "carries on to \(goal.name) after the stop")
+            nav.cancel(); note(nav.phase == .idle && nav.onward == nil, "ends the trip")
         } else { note(false, "no petrol station, so arriving wasn't tested") }
 
         for (say, want) in [("how's my car", "Health score"), ("any trouble codes", "code"), ("how much fuel", "percent"), ("what's the weather", "degrees"), ("how fast am I going", "kilometres"), ("blah blah", "I heard")] {

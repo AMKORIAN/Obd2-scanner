@@ -28,3 +28,8 @@ shot p-grid 6 -demo -screen grid -look day
 shot p-drive 30 -demo -screen maps -look night -drive "Bondi Beach"
 shot spotify 8 -land -screen music -look night
 shot boot 2 -land
+shot home-choose 24 $L -screen dashboard -look night -drive "Bondi Beach" -choose
+shot home-petrol 16 $L -screen dashboard -look day -say "find petrol"
+shot p-home-drive 32 -demo -screen dashboard -look day -drive "Bondi Beach"
+shot p-home-choose 24 -demo -screen dashboard -look night -drive "Bondi Beach" -choose
+shot home-off 10 -land -screen dashboard -look day

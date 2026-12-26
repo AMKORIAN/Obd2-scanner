@@ -111,10 +111,12 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     // MARK: Going places
 
-    func go(to p: Place) async { open(.maps); await nav.choose(p) }
+    /// The dashboard has the whole map too, so only other screens need to change.
+    private func showMap() { if screen != .dashboard { open(.maps) } }
+    func go(to p: Place) async { showMap(); await nav.choose(p) }
     func nearby(_ q: String, _ title: String) async {
-        open(.maps); await nav.search(q, title: title)
-        if nav.isDriving, let e = nav.error { obd.alert = CarAlert(title: e, detail: "", symbol: "magnifyingglass", critical: false) }
+        showMap(); await nav.search(q, title: title)
+        if nav.isDriving || screen == .dashboard, let e = nav.error { obd.alert = CarAlert(title: e, detail: "", symbol: "magnifyingglass", critical: false) }
     }
 
     func etaMessage() -> String {

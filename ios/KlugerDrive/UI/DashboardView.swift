@@ -1,110 +1,123 @@
 import SwiftUI
 
-/// The car on one side, the map on the other, music underneath.
+/// The map takes most of the page. The car's readings and the music sit in a slim strip beside it.
 struct DashboardView: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.palette) private var c
     @Environment(\.tall) private var tall
-    @State private var following = true
+    @State private var typing = false
 
     var body: some View {
         GeometryReader { g in
-            if tall {
-                VStack(spacing: 10) { CarPane().frame(height: min(390, g.size.height * 0.56)); map; NowPlayingBar() }
-            } else {
-                HStack(spacing: 12) {
-                    CarPane().frame(width: g.size.width * 0.41)
-                    VStack(spacing: 10) { map; NowPlayingBar() }
-                }
+            let layout = tall ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                // The keyboard needs the room while a place is being typed.
+                if !typing { CarStrip().frame(width: tall ? nil : max(188, g.size.width * 0.27), height: tall ? 116 : nil) }
+                MapPane(home: true, typingChanged: { typing = $0 }).clipShape(.rect(cornerRadius: 18, style: .continuous))
+                if tall, !typing { NowPlayingBar() }
             }
-        }.padding(10)
-    }
-
-    private var map: some View {
-        ZStack(alignment: .topLeading) {
-            DriveMap(insets: app.nav.isDriving ? EdgeInsets(top: 74, leading: 0, bottom: 20, trailing: 0) : EdgeInsets(), compact: true, following: $following)
-                .allowsHitTesting(false)
-            Color.clear.contentShape(.rect).onTapGesture { app.open(.maps) }.accessibilityLabel("Open Maps").accessibilityAddTraits(.isButton)
-            if app.nav.isDriving {
-                VStack(alignment: .leading) {
-                    TurnCard(small: true)
-                    Spacer()
-                    Text("\(clockText(app.nav.arrival)) · \(Navigator.short(app.nav.remainingTime))").font(.system(size: 15, weight: .medium)).foregroundStyle(c.ink).padding(.horizontal, 13).frame(height: 34).panel(10).frame(maxWidth: .infinity, alignment: .trailing)
-                }.padding(8).allowsHitTesting(false)
-            } else { SuggestionChip().padding(8) }
-        }
-        .clipShape(.rect(cornerRadius: 18, style: .continuous))
-        .onChange(of: app.nav.phase) { following = true }
-        .onAppear { following = true }
+        }.padding(8)
     }
 }
 
-/// Speed, the car, how it's doing, and the four things you do most.
-struct CarPane: View {
+/// What the car is doing, at a glance.
+struct CarStrip: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
     @Environment(\.tall) private var tall
+
     var body: some View {
-        let o = app.obd, moving = o.isLive || (app.speed ?? 0) > 5, bad = o.faults.stored.count + o.faults.pending.count
-        VStack(spacing: tall ? 12 : 6) {
-            header(moving)
-            Button { app.openCar(.gauges) } label: { CarStage(paint: app.settings.paint, speed: app.speed ?? 0, lights: c.night && (o.engineRunning || app.nav.isDriving)) }.buttonStyle(Press())
-            figures
-            controls(bad)
-        }.padding(.vertical, 4)
-    }
-    private func header(_ moving: Bool) -> some View {
-        let o = app.obd
-        return HStack(alignment: .top) {
-                if moving {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(tall ? 72 : 62, .light)).foregroundStyle((app.speed ?? 0) > app.settings.speedLimit ? c.bad : c.ink)
-                        Text("km/h").font(.system(size: 15)).foregroundStyle(c.dim)
-                    }.frame(height: tall ? 66 : 56)
-                } else {
-                    Text("Kluger").font(.system(size: 30, weight: .medium)).foregroundStyle(c.ink)
-                }
-                Spacer(minLength: 6)
-                HStack(spacing: 6) {
-                    Circle().fill(o.isLive ? c.good : c.dim).frame(width: 7, height: 7)
-                    Text(o.isLive ? (o.isDemo ? "Demo" : "Connected") : o.state == .off ? "Not connected" : "Waiting").font(.system(size: 14)).foregroundStyle(c.dim).lineLimit(1)
-                }.padding(.top, moving ? 12 : 10)
-            }.padding(.horizontal, 6)
-    }
-    @ViewBuilder private var figures: some View {
-        let o = app.obd
-            if o.isLive {
-                HStack(spacing: 0) {
-                    stat(o.rangeKm.map { "\(Int($0)) km" } ?? "–", "Range", (o.fuelPercent ?? 100) < 14 ? c.bad : nil, .gauges)
-                    stat(o.value("coolant").map { "\(Int($0))°" } ?? "–", "Coolant", (o.value("coolant") ?? 0) >= 105 ? c.bad : nil, .gauges)
-                    stat(o.health.map { "\($0.score)" } ?? "–", "Health", o.health.map { c.score($0.score) }, .health)
-                }
-            } else if o.state == .off {
-                PillButton("Connect the car", filled: true) { app.openCar(.gauges); o.connect() }
-            } else {
-                Text(o.statusText).font(.system(size: 14)).foregroundStyle(c.dim).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
+        if tall {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if moving { speed } else { car }
+                    status
+                }.frame(width: 138, alignment: .leading).frame(maxHeight: .infinity)
+                readings
+            }.padding(.leading, 4)
+        } else {
+            VStack(spacing: 8) {
+                HStack(alignment: .center) {
+                    if moving { speed } else { Text("Kluger").font(.system(size: 26, weight: .medium)).foregroundStyle(c.ink) }
+                    Spacer(minLength: 4)
+                    if app.obd.isLive { dot } else { status }
+                }.frame(height: 54).padding(.horizontal, 4)
+                car.frame(maxHeight: .infinity)
+                readings
+                MiniPlayer()
             }
+        }
     }
-    private func controls(_ bad: Int) -> some View {
-        let o = app.obd
-        return HStack(spacing: 0) {
-                quick("house", "Home") {
-                    if let h = app.settings.home { Task { await app.go(to: h) } } else {
-                        app.open(.maps); app.obd.alert = CarAlert(title: "Where's home?", detail: "Search for your address, then tap Set as home.", symbol: "house", critical: false)
-                    }
-                }
-                quick("fuelpump", "Petrol") { Task { await app.nearby("petrol station", "Petrol") } }
-                quick("parkingsign", "Parking") { Task { await app.nearby("parking", "Parking") } }
-                quick("engine.combustion", "Codes", badge: o.isLive && bad > 0 ? c.bad : nil) { app.openCar(.codes) }
-            }
+
+    private var moving: Bool { app.obd.isLive || (app.speed ?? 0) > 5 }
+
+    private var speed: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(60, .light)).foregroundStyle((app.speed ?? 0) > app.settings.speedLimit ? c.bad : c.ink)
+            Text("km/h").font(.system(size: 14)).foregroundStyle(c.dim)
+        }.lineLimit(1).minimumScaleFactor(0.7).accessibilityElement(children: .combine)
     }
-    private func stat(_ v: String, _ l: String, _ tint: Color?, _ tab: CarTab) -> some View {
-        Button { app.openCar(tab) } label: {
-            VStack(spacing: 0) { Text(v).font(.dial(20)).foregroundStyle(tint ?? c.ink).lineLimit(1).minimumScaleFactor(0.7); Text(l).font(.system(size: 13)).foregroundStyle(c.dim) }.frame(maxWidth: .infinity)
+    private var car: some View {
+        Button { app.openCar(.gauges) } label: {
+            CarStage(paint: app.settings.paint, speed: app.speed ?? 0, lights: c.night && (app.obd.engineRunning || app.nav.isDriving))
         }.buttonStyle(Press())
     }
-    private func quick(_ s: String, _ l: String, badge: Color? = nil, _ run: @escaping () -> Void) -> some View {
-        RoundButton(symbol: s, label: l, badge: badge, caption: true, action: run).frame(maxWidth: .infinity)
+    private var dot: some View { Circle().fill(app.obd.isLive ? c.good : c.dim).frame(width: 8, height: 8).accessibilityLabel(app.obd.isLive ? "Car connected" : "Car not connected") }
+    private var status: some View {
+        HStack(spacing: 6) {
+            dot
+            Text(app.obd.isLive ? (app.obd.isDemo ? "Demo" : "Connected") : app.obd.state == .off ? "Not connected" : "Waiting").font(.system(size: 13)).foregroundStyle(c.dim).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var readings: some View {
+        let o = app.obd
+        if o.isLive {
+            let hot = (o.value("coolant") ?? 0) >= 105, bad = o.faults.stored.count + o.faults.pending.count
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    reading(o.rangeKm.map { "\(Int($0)) km" }, "Range", (o.fuelPercent ?? 100) < 14 ? c.bad : nil, .gauges)
+                    reading(o.value("coolant").map { "\(Int($0))°" }, "Coolant", hot ? c.bad : nil, .gauges)
+                }
+                HStack(spacing: 6) {
+                    reading(o.volts.map { String(format: "%.1f V", $0) }, "Battery", o.engineRunning && (o.volts ?? 14) < 12.8 ? c.warn : nil, .health)
+                    if bad > 0 { reading("\(bad)", bad == 1 ? "Code" : "Codes", c.bad, .codes) }
+                    else { reading(o.health.map { "\($0.score)" }, "Health", o.health.map { c.score($0.score) }, .health) }
+                }
+            }
+        } else if o.state == .off {
+            Button { app.openCar(.gauges); o.connect() } label: { ButtonFace(title: "Connect the car", filled: true, wide: true) }.buttonStyle(Press())
+        } else {
+            Text(o.statusText).font(.system(size: 14)).foregroundStyle(c.dim).multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.85).frame(maxWidth: .infinity)
+        }
+    }
+    private func reading(_ v: String?, _ l: String, _ tint: Color?, _ tab: CarTab) -> some View {
+        Button { app.openCar(tab) } label: {
+            VStack(spacing: 0) {
+                Text(v ?? "–").font(.dial(19)).foregroundStyle(tint ?? c.ink).lineLimit(1).minimumScaleFactor(0.7)
+                Text(l).font(.system(size: 13)).foregroundStyle(c.dim)
+            }.frame(maxWidth: .infinity).frame(height: tall ? 54 : 48).panel(12)
+        }.buttonStyle(Press())
+    }
+}
+
+/// The music, narrow enough for the strip.
+struct MiniPlayer: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var c
+    var body: some View {
+        let m = app.music
+        VStack(spacing: 0) {
+            Button { app.open(.music) } label: {
+                HStack(spacing: 9) {
+                    Artwork(size: 38)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(m.title ?? "Nothing playing").font(.system(size: 15, weight: .medium)).foregroundStyle(c.ink)
+                        Text(m.title == nil ? (m.ready ? "Choose music" : "Set up music") : m.artist).font(.system(size: 13)).foregroundStyle(c.dim)
+                    }.lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }.buttonStyle(Press())
+            if m.title != nil || m.ready { Transport() }
+        }.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, m.title != nil || m.ready ? 0 : 8).panel(14)
     }
 }
 
