@@ -44,7 +44,9 @@ import SwiftUI
         func good() -> CLLocation? { location.flatMap { !simulated && ParkingRule.usable(age: -$0.timestamp.timeIntervalSinceNow, accuracy: $0.horizontalAccuracy, limit: age) ? $0 : nil } }
         if let l = good() { return l }
         guard !simulated, authorization == .authorizedWhenInUse || authorization == .authorizedAlways else { return nil }
-        manager.startUpdatingLocation()   // Asking again makes iOS report a new fix.
+        // Starting over makes iOS report a new fix. In the background it might refuse to start again, so there the usual updates have to do.
+        if UIApplication.shared.applicationState == .active { manager.stopUpdatingLocation() }
+        manager.startUpdatingLocation()
         let end = Date().addingTimeInterval(wait)
         while Date() < end {
             try? await Task.sleep(for: .milliseconds(250))

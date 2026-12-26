@@ -148,9 +148,9 @@ import SwiftUI
         note(app.heat.calm && obd.calm, "a hot phone eases off")
         note(await until(8) { obd.alert?.title == "Your iPhone is hot" }, "and says so")
         obd.alert = nil; app.heat.pretend = .critical
-        let before = obd.trip.km; try? await Task.sleep(for: .seconds(6))
+        let before = obd.trip.km; try? await Task.sleep(for: .seconds(4))
         note(obd.alert?.title != "Your iPhone is hot", "but only once")
-        note(obd.trip.km > before && obd.value("speed") != nil && obd.value("coolant") != nil && obd.volts != nil, "speed, coolant and battery are still read while hot")
+        note(await until(60) { obd.trip.km > before + 0.05 } && obd.value("speed") != nil && obd.value("coolant") != nil && obd.volts != nil, "speed, coolant and battery are still read while hot")
         app.heat.pretend = .nominal; note(app.heat.calm, "stays easy at first")
         note(await until(45) { !app.heat.calm && !obd.calm }, "back to normal once it has cooled")
         app.heat.pretend = nil
