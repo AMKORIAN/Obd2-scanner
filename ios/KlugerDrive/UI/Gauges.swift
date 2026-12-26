@@ -33,8 +33,8 @@ private struct Needle: Shape {
     func path(in b: CGRect) -> Path {
         let m = CGPoint(x: b.midX, y: b.midY), r = b.width / 2, w = r * 0.028
         var p = Path()
-        p.move(to: CGPoint(x: m.x + r * 0.40, y: m.y - w)); p.addLine(to: CGPoint(x: m.x + r * 0.93, y: m.y - w * 0.3))
-        p.addLine(to: CGPoint(x: m.x + r * 0.93, y: m.y + w * 0.3)); p.addLine(to: CGPoint(x: m.x + r * 0.40, y: m.y + w)); p.closeSubpath()
+        p.move(to: CGPoint(x: m.x + r * 0.54, y: m.y - w)); p.addLine(to: CGPoint(x: m.x + r * 0.93, y: m.y - w * 0.3))
+        p.addLine(to: CGPoint(x: m.x + r * 0.93, y: m.y + w * 0.3)); p.addLine(to: CGPoint(x: m.x + r * 0.54, y: m.y + w)); p.closeSubpath()
         return p
     }
 }
@@ -54,9 +54,9 @@ struct Dial: View {
                 DialFace(maximum: maximum, major: major, minor: minor, divisor: divisor, redline: redline, night: c.night).equatable()
                 Needle().fill(c.needle).shadow(color: c.needle.opacity(c.night ? 0.8 : 0.25), radius: d * 0.018).rotationEffect(.degrees(135 + 270 * f))
                 VStack(spacing: 0) {
-                    Text(readout).font(.dial(d * 0.17)).foregroundStyle(c.ink).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
+                    Text(readout).font(.dial(d * 0.155)).foregroundStyle(c.ink).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
                     Text(unit).font(.system(size: max(11, d * 0.052), weight: .medium)).foregroundStyle(c.dim)
-                }.frame(width: d * 0.5)
+                }.frame(width: d * 0.48)
             }
             .frame(width: d, height: d).position(x: g.size.width / 2, y: g.size.height / 2)
             .animation(.easeOut(duration: 0.28), value: f)
@@ -73,9 +73,9 @@ struct LevelBar: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(tint ?? c.amber).frame(width: 18)
-                Text(title).font(.system(size: 14)).foregroundStyle(c.dim)
-                Spacer(minLength: 4)
-                Text(text).font(.dial(15)).foregroundStyle(c.ink).lineLimit(1).minimumScaleFactor(0.7)
+                Text(title).font(.system(size: 14)).foregroundStyle(c.dim).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 2)
+                Text(text).font(.system(size: 15, weight: .semibold)).monospacedDigit().foregroundStyle(c.ink).fixedSize()
             }
             GeometryReader { g in
                 Capsule().fill(c.raised)

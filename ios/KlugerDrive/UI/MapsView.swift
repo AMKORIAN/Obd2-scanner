@@ -251,7 +251,7 @@ struct TripBar: View {
     var body: some View {
         let nav = app.nav
         HStack(spacing: 0) {
-            stat(nav.arrival.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()), "arrive"); stat(short(nav.remainingTime), "min"); stat(km, "km")
+            stat(clockText(nav.arrival), "arrive"); stat(short(nav.remainingTime), "min"); stat(km, "km")
             Button { nav.cancel() } label: { Image(systemName: "xmark").font(.system(size: 18, weight: .bold)).foregroundStyle(.white).frame(width: 52, height: 48).background(c.needle, in: .rect(cornerRadius: 15, style: .continuous)) }
                 .buttonStyle(Press()).accessibilityLabel("End navigation")
         }.padding(8).panel(22)

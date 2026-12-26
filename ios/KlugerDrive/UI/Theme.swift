@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// "1:04", without a leading zero or am/pm, in the phone's 12- or 24-hour style.
+func clockText(_ d: Date) -> String {
+    let s = d.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+    return s.hasPrefix("0") && !s.hasPrefix("00") ? String(s.dropFirst()) : s
+}
+
 extension Color {
     init(hex: UInt32) { self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255) }
 }

@@ -71,7 +71,7 @@ enum Maneuver {
         if s.contains("destination") || s.contains("arrive") { return "mappin.and.ellipse" }
         if s.contains("u-turn") { return "arrow.uturn.down" }
         if s.contains("roundabout") || s.contains("rotary") {
-            return s.contains("left") ? "arrow.turn.up.left" : s.contains("right") ? "arrow.turn.up.right" : "arrow.triangle.capsulepath"
+            return s.contains("left") ? "arrow.turn.up.left" : s.contains("right") ? "arrow.turn.up.right" : "arrow.clockwise"
         }
         if s.contains("merge") { return "arrow.merge" }
         if s.contains("exit") || s.contains("ramp") { return s.contains("right") ? "arrow.up.right" : "arrow.up.left" }

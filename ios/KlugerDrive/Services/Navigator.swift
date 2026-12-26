@@ -237,11 +237,13 @@ import SwiftUI
     /// Drives the route on screen, so directions can be tried from the couch.
     private func runPreview() {
         var along = 0.0, v = 0.0
+        // Keep to a believable speed for these roads: Apple's own average, plus some for open stretches.
+        let top = max(12, min(29, 1.6 / max(pace, 0.01)))
         sim = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.phase == .driving else { return }
                 let braking = self.toTurn < 90 && self.turn != nil
-                let target = braking ? 8.0 : min(27, 13.5 + self.toTurn / 120)
+                let target = braking ? 8.0 : min(top, 13.5 + self.toTurn / 120)
                 v += max(-2.5, min(1.8, target - v))
                 along = min(self.tracker.total, along + v)
                 guard let p = self.tracker.position(at: along) else { return }

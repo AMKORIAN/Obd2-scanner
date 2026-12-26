@@ -29,7 +29,7 @@ struct DashboardView: View {
                 VStack(alignment: .leading) {
                     TurnCard(small: true)
                     Spacer()
-                    Text("\(app.nav.arrival.formatted(date: .omitted, time: .shortened)) · \(Navigator.short(app.nav.remainingTime))").font(.system(size: 15, weight: .semibold)).foregroundStyle(c.ink).padding(.horizontal, 13).frame(height: 34).panel(17)
+                    Text("\(clockText(app.nav.arrival)) · \(Navigator.short(app.nav.remainingTime))").font(.system(size: 15, weight: .semibold)).foregroundStyle(c.ink).padding(.horizontal, 13).frame(height: 34).panel(17).frame(maxWidth: .infinity, alignment: .trailing)
                 }.padding(8).allowsHitTesting(false)
             }
         }

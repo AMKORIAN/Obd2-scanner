@@ -44,7 +44,7 @@ let f2 = t.update(t.position(at: 800)!.coordinate)!
 check(abs(f2.along - 800) < 3 && abs(f2.bearing - 90) < 1, "progress on second leg")
 check(t.update(.init(latitude: -33.87, longitude: 151.21))!.offset > 500, "off route")
 check(Maneuver.spoken("Turn left onto Macquarie St") == "Turn left onto Macquarie Street", "speech expands St")
-check(Maneuver.symbol("At the roundabout, take the second exit") == "arrow.triangle.capsulepath", "roundabout symbol")
+check(Maneuver.symbol("At the roundabout, take the second exit") == "arrow.clockwise", "roundabout symbol")
 check(Maneuver.distance(1234) == "1.2 km" && Maneuver.distance(260) == "250 m", "distances")
 
 // The whole chain on the demo car.

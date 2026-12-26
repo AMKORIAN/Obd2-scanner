@@ -72,7 +72,7 @@ struct GaugesTab: View {
         let layout = tall ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
             Dial(value: rpm, maximum: 7000, major: 1000, divisor: 1000, redline: Kluger.redline, readout: rpm.map { (Int($0 / 10) * 10).formatted() } ?? "–", unit: "rpm")
-            Dial(value: o.value("speed"), maximum: 220, major: 20, minor: 2, readout: o.value("speed").map { "\(Int($0))" } ?? "–", unit: "km/h")
+            Dial(value: o.value("speed"), maximum: 200, major: 40, minor: 4, readout: o.value("speed").map { "\(Int($0))" } ?? "–", unit: "km/h")
             VStack(spacing: tall ? 11 : 0) {
                 let cool = o.value("coolant")
                 LevelBar(title: "Coolant", symbol: "thermometer.medium", text: cool.map { "\(Int($0)) °C" } ?? "–", fraction: cool.map { ($0 - 30) / 90 }, tint: (cool ?? 0) >= 105 ? c.bad : nil); gap

@@ -8,11 +8,13 @@ struct Shell: View {
         let pal = Palette(night: app.isNight)
         GeometryReader { g in
             let tall = g.size.height > g.size.width
+            // With the camera on the dock's side, the far edge is free to use.
+            let islandLeft = !tall && UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.interfaceOrientation == .landscapeRight
             ZStack {
                 WallpaperView(wallpaper: app.settings.wallpaper, night: pal.night).animation(.easeInOut(duration: 0.8), value: app.settings.wallpaper)
                 let layout = tall ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
                 layout {
-                    if tall { content; Dock() } else { Dock(); content }
+                    if tall { content; Dock() } else { Dock(); content.padding(.trailing, islandLeft ? 8 : 0).ignoresSafeArea(edges: islandLeft ? .trailing : []) }
                 }
                 VStack { AlertBanner(); Spacer() }
                 VoiceOverlay()
@@ -62,7 +64,7 @@ struct Dock: View {
         layout {
             TimelineView(.everyMinute) { t in
                 VStack(spacing: 2) {
-                    Text(t.date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())).font(.system(size: 19, weight: .semibold)).monospacedDigit().foregroundStyle(c.ink)
+                    Text(clockText(t.date)).font(.system(size: 19, weight: .semibold)).monospacedDigit().foregroundStyle(c.ink)
                     HStack(spacing: 4) {
                         Image(systemName: app.obd.isLive ? "car.fill" : "car").foregroundStyle(app.obd.isLive ? c.good : c.dim)
                         if let w = app.weather.forecast { Text("\(Int(w.temp.rounded()))°").foregroundStyle(c.dim) }
