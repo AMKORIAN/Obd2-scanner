@@ -97,10 +97,10 @@ struct DriveMap: View {
                 MapPolyline(coordinates: nav.arrowHead).stroke(.white, style: .init(lineWidth: 11, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
             }
         }
-        if nav.phase == .choosing, nav.labels.count == nav.routes.count {
+        if nav.phase == .choosing, nav.labels.count == nav.routes.count, nav.labels.indices.contains(nav.selected) {
             // The chosen one last, so it's on top.
             ForEach(Array(nav.routes.enumerated()).sorted { $1.offset == nav.selected && $0.offset != nav.selected }, id: \.offset) { i, r in
-                Annotation("", coordinate: nav.labels[i]) { timeLabel(i, r.expectedTravelTime) }
+                if i == nav.selected || RouteTracker.metres(nav.labels[i], nav.labels[nav.selected]) > r.distance * 0.1 { Annotation("", coordinate: nav.labels[i]) { timeLabel(i, r.expectedTravelTime) } }
             }
         }
     }
@@ -230,16 +230,16 @@ struct MapPane: View {
     private func insets(_ s: CGSize, _ side: CGFloat) -> EdgeInsets {
         let driving = app.nav.isDriving && !searching
         if tall {
-            if driving { return EdgeInsets(top: home ? 170 : 300, leading: 0, bottom: 74, trailing: 0) }
+            if driving { return EdgeInsets(top: home ? 205 : 300, leading: 0, bottom: 86, trailing: 0) }
             return EdgeInsets(top: 0, leading: 0, bottom: searching ? s.height * (home ? 0.6 : 0.42) : home ? 58 : 0, trailing: searching ? 66 : 0)
         }
         // Sideways, the cards take the left and the road ahead keeps the rest, top to bottom.
-        if home { return EdgeInsets(top: driving ? 110 : 0, leading: driving || searching ? side + 10 : 0, bottom: driving || searching ? 0 : 58, trailing: driving || searching ? 62 : 0) }
+        if home { return EdgeInsets(top: driving ? 110 : 0, leading: driving || searching ? side + 10 : 0, bottom: driving || searching ? 0 : 58, trailing: driving ? 112 : searching ? 62 : 0) }
         return EdgeInsets(top: driving ? 120 : 0, leading: side + 14, bottom: 0, trailing: searching ? 66 : 0)
     }
     private var controlsTop: CGFloat {
         guard tall, !searching, app.nav.isDriving || app.nav.phase == .arrived || home else { return home ? 8 : 12 }
-        return home ? (app.nav.isDriving ? 84 : 116) : 150
+        return home ? (app.nav.isDriving ? 134 : 116) : 150
     }
 
     private var controls: some View {
@@ -534,16 +534,18 @@ struct RouteChooser: View {
                         PillButton("Go instead") { nav.start() }
                         Button { nav.start(stop: true) } label: { ButtonFace(title: "Add stop", filled: true, wide: true) }.buttonStyle(Press())
                     } else {
-                        PillButton("Preview", "play.fill") { nav.start(preview: true) }
-                        if let d = nav.destination {
-                            Button { nav.openInAppleMaps(d) } label: { Image(systemName: "map").font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink).frame(width: 46, height: 46).background(c.raised, in: .rect(cornerRadius: 10, style: .continuous)) }.buttonStyle(Press()).accessibilityLabel("Open in Apple Maps")
-                        }
+                        square("play.fill", "Preview the drive") { nav.start(preview: true) }
+                        if let d = nav.destination { square("map", "Open in Apple Maps") { nav.openInAppleMaps(d) } }
                         Button { nav.start() } label: { ButtonFace(title: "Start", filled: true, wide: true) }.buttonStyle(Press())
                     }
                 }.padding(10)
             }
         }.modifier(PlaceDetails(item: $details))
     }
+    private func square(_ s: String, _ label: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) { Image(systemName: s).font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink).frame(width: 50, height: 46).background(c.raised, in: .rect(cornerRadius: 10, style: .continuous)) }.buttonStyle(Press()).accessibilityLabel(label)
+    }
+
     /// Finds the routes again straight away, so the difference in time is easy to see.
     private var tolls: some View {
         let on = app.settings.avoidTolls

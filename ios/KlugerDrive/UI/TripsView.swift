@@ -14,7 +14,7 @@ struct TripsView: View {
     private var list: some View {
         ScrollView {
             VStack(spacing: 9) {
-                if app.obd.isLive, app.obd.trip.km > 0.05 { live }
+                if app.obd.isLive { live }
                 ForEach(app.trips.trips) { t in
                     Button { withAnimation { open = t } } label: {
                         HStack(spacing: 14) {
@@ -27,7 +27,7 @@ struct TripsView: View {
                         }.padding(13).panel(17)
                     }.buttonStyle(Press())
                 }
-                if app.trips.trips.isEmpty && !(app.obd.isLive && app.obd.trip.km > 0.05) { EmptyNote(symbol: "road.lanes", title: "No trips yet", detail: "Drive with the adapter connected and each trip is scored and saved here, on this phone only.").frame(height: 280).panel() }
+                if app.trips.trips.isEmpty && !app.obd.isLive { EmptyNote(symbol: "road.lanes", title: "No trips yet", detail: "Drive with the adapter connected and each trip is scored and saved here, on this phone only.").frame(height: 280).panel() }
             }
         }
     }

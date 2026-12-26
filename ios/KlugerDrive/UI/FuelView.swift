@@ -18,6 +18,7 @@ struct FillUp: Identifiable {
 
 struct FuelView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.tall) private var tall
     @Environment(\.palette) private var c
     @State private var camera = false
     @State private var picking = false
@@ -30,7 +31,7 @@ struct FuelView: View {
             HStack(spacing: 8) {
                 TabPills(items: FuelTab.allCases.map { ($0, $0.rawValue) }, selection: $app.fuelTab)
                 if reading { ProgressView().padding(.trailing, 4) }
-                PillButton("Scan receipt", "doc.viewfinder", filled: true) { parked { if VNDocumentCameraViewController.isSupported { camera = true } else { picking = true } } }.disabled(reading)
+                PillButton(tall ? "Scan" : "Scan receipt", "doc.viewfinder", filled: true) { parked { if VNDocumentCameraViewController.isSupported { camera = true } else { picking = true } } }.disabled(reading)
                 Menu {
                     Button("Choose a photo", systemImage: "photo") { parked { picking = true } }
                     Button("Type it in", systemImage: "keyboard") { parked { app.fillUp = FillUp(purchase: FuelPurchase(date: Date(), station: "", fuel: app.settings.fuelKind, litres: 0, total: 0)) } }

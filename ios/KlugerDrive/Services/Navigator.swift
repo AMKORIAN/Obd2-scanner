@@ -262,9 +262,9 @@ import SwiftUI
     private func aim(_ t: Turn?) {
         arrow = []; arrowHead = []
         // Nothing to point at on the last step: the flag marks the destination.
-        guard let t, t.end < tracker.total - 40 else { return }
-        arrow = tracker.slice(from: t.end - 32, to: t.end + 34)
-        guard let tip = tracker.position(at: t.end + 38) else { return }
+        guard let t, t.end < tracker.total - 46 else { return }
+        arrow = tracker.slice(from: t.end - 48, to: t.end + 40)
+        guard let tip = tracker.position(at: t.end + 44) else { return }
         arrowHead = [RouteTracker.offset(tip.coordinate, metres: 18, bearing: tip.bearing + 140), tip.coordinate, RouteTracker.offset(tip.coordinate, metres: 18, bearing: tip.bearing - 140)]
     }
 
