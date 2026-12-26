@@ -119,7 +119,9 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
             return ""
         }
         switch VoiceCommand.parse(text) {
-        case .navigate(let q): return await start(settings.saved.first { $0.name.lowercased() == q.lowercased() } ?? nav.bestMatch(q))
+        case .navigate(let q):
+            if let p = settings.saved.first(where: { $0.name.lowercased() == q.lowercased() }) { return await start(p) }
+            return await start(await nav.bestMatch(q))
         case .goHome: return settings.home == nil ? "You haven't set your home yet. Search for it in Maps and tap Set as home." : await start(settings.home)
         case .goWork: return settings.work == nil ? "You haven't set your work yet. Search for it in Maps and tap Set as work." : await start(settings.work)
         case .stopNavigation: nav.cancel(); return "Navigation stopped."
