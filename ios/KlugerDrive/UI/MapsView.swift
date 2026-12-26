@@ -97,7 +97,8 @@ struct DriveMap: View {
             }
         }
         if nav.phase == .choosing, nav.labels.count == nav.routes.count {
-            ForEach(Array(nav.routes.enumerated()), id: \.offset) { i, r in
+            // The chosen one last, so it's on top.
+            ForEach(Array(nav.routes.enumerated()).sorted { $1.offset == nav.selected && $0.offset != nav.selected }, id: \.offset) { i, r in
                 Annotation("", coordinate: nav.labels[i]) { timeLabel(i, r.expectedTravelTime) }
             }
         }
@@ -159,17 +160,24 @@ struct DriveMap: View {
     private func phaseChanged(_ p: Navigator.Phase) {
         switch p {
         case .driving, .idle: if following { track(quick: true) } else { following = true }
-        case .results: following = false; withAnimation(.easeInOut(duration: 0.7)) { camera = .automatic }
+        case .results: following = false; showResults()
         case .choosing: following = false
         case .arrived: break
         }
+    }
+    /// The closest few and the car. One result far away shouldn't shrink the rest to a dot.
+    private func showResults() {
+        let near = app.nav.results.prefix(8).map(\.placemark.coordinate) + [app.location.location?.coordinate].compactMap { $0 }
+        guard let first = near.first.map(MKMapPoint.init) else { return }
+        let r = near.dropFirst().reduce(MKMapRect(origin: first, size: .init(width: 1, height: 1))) { $0.union(MKMapRect(origin: MKMapPoint($1), size: .init(width: 1, height: 1))) }
+        withAnimation(.easeInOut(duration: 0.7)) { camera = .rect(r.insetBy(dx: -r.width * 0.15 - 2000, dy: -r.height * 0.15 - 2000)) }
     }
     private func showRoute() {
         // Every option in view, so they can be compared.
         guard let first = app.nav.routes.first?.polyline.boundingMapRect else { return }
         let r = app.nav.routes.dropFirst().reduce(first) { $0.union($1.polyline.boundingMapRect) }
         following = false
-        withAnimation(.easeInOut(duration: 0.8)) { camera = .rect(r.insetBy(dx: -r.width * 0.15, dy: -r.height * 0.15)) }
+        withAnimation(.easeInOut(duration: 0.8)) { camera = .rect(r.insetBy(dx: -r.width * 0.08, dy: -r.height * 0.08)) }
     }
 }
 
@@ -222,10 +230,10 @@ struct MapPane: View {
         let driving = app.nav.isDriving && !searching
         if tall {
             if driving { return EdgeInsets(top: home ? 170 : 300, leading: 0, bottom: 70, trailing: 0) }
-            return EdgeInsets(top: 0, leading: 0, bottom: searching ? s.height * (home ? 0.6 : 0.42) : 0, trailing: 0)
+            return EdgeInsets(top: 0, leading: 0, bottom: searching ? s.height * (home ? 0.6 : 0.42) : 0, trailing: searching ? 66 : 0)
         }
         if home { return driving ? EdgeInsets(top: 130, leading: 0, bottom: 0, trailing: 0) : EdgeInsets(top: 0, leading: searching ? side + 12 : 0, bottom: 0, trailing: searching ? 60 : 0) }
-        return EdgeInsets(top: driving ? 120 : 0, leading: side + 14, bottom: 0, trailing: 0)
+        return EdgeInsets(top: driving ? 120 : 0, leading: side + 14, bottom: 0, trailing: searching ? 66 : 0)
     }
     private var controlsTop: CGFloat {
         guard tall, !searching, app.nav.isDriving || app.nav.phase == .arrived || home else { return home ? 8 : 12 }
@@ -281,8 +289,8 @@ struct MapPane: View {
                     chip("parkingsign", "Parking") { Task { await app.nearby("parking", "Parking") } }
                     chip("cup.and.saucer", "Coffee") { Task { await app.nearby("coffee", "Coffee") } }
                     chip("fork.knife", "Food") { Task { await app.nearby("restaurant", "Food") } }
-                }.padding(.bottom, 6)
-            }.scrollClipDisabled().padding(.trailing, tall ? 0 : 62)
+                }.padding(.vertical, 6).padding(.horizontal, 2)
+            }.padding(.vertical, -6).padding(.trailing, tall ? 0 : 62)
             Spacer(minLength: 0)
             SuggestionChip()
         }.padding(8)
