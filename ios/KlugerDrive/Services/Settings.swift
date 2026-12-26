@@ -23,12 +23,18 @@ enum Store {
     }
 }
 
+enum MusicSource: String, Codable, CaseIterable { case spotify = "Spotify", apple = "Apple Music" }
+
 enum Appearance: String, Codable, CaseIterable { case auto = "Automatic", day = "Day", night = "Night" }
 
 @MainActor @Observable final class Settings {
     var name = Store.load("name", "") { didSet { Store.save("name", name) } }
     var appearance = Store.load("appearance", Appearance.auto) { didSet { Store.save("appearance", appearance) } }
     var paint = Store.load("paint", Paint.silver) { didSet { Store.save("paint", paint) } }
+    var musicSource = Store.load("musicSource", MusicSource.spotify) { didSet { Store.save("musicSource", musicSource) } }
+    /// Identifies this app to Spotify. Not a password: Spotify shows it to anyone who signs in.
+    var spotifyID = Store.load("spotifyID", "") { didSet { Store.save("spotifyID", spotifyID) } }
+    var autoPlay = Store.load("autoPlay", true) { didSet { Store.save("autoPlay", autoPlay) } }
     var speedLimit = Store.load("speedLimit", 110.0) { didSet { Store.save("speedLimit", speedLimit) } }
     var voiceGuidance = Store.load("voiceGuidance", true) { didSet { Store.save("voiceGuidance", voiceGuidance) } }
     var driveCoach = Store.load("driveCoach", false) { didSet { Store.save("driveCoach", driveCoach) } }

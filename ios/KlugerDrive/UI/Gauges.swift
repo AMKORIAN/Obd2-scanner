@@ -47,7 +47,7 @@ struct Dial: View {
 
     private func centre(_ d: CGFloat) -> some View {
         VStack(spacing: d * 0.01) {
-            Text(readout).font(.dial(d * 0.25)).foregroundStyle(hot ? c.bad : c.ink).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
+            Text(readout).font(.dial(d * 0.25)).foregroundStyle(hot ? c.bad : c.ink).lineLimit(1).minimumScaleFactor(0.5)
             Text(unit).font(.system(size: max(12, d * 0.062))).foregroundStyle(c.dim)
         }.frame(width: d * 0.58)
     }

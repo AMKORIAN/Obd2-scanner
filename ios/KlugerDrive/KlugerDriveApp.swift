@@ -11,7 +11,8 @@ import SwiftUI
                 Preview.apply(app)
                 #endif
             }
-            .onChange(of: phase) { _, p in if p == .active { app.resumed() } }
+            .onChange(of: phase) { _, p in if p == .active { app.resumed() } else if p == .background { app.music.suspended() } }
+            .onOpenURL { app.music.spotify.open($0) }
         }
     }
 }

@@ -24,7 +24,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     let location = LocationService()
     let nav: Navigator
     let obd: OBDManager
-    let music = MusicService()
+    let music: MusicService
     let contacts = ContactsService()
     let calendar = CalendarService()
     let weather = WeatherService()
@@ -41,6 +41,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     var homeTime: TimeInterval?
     /// Ticks each minute so the look can follow the sun.
     private var clock = Date()
+    @ObservationIgnored private var launched = false
     @ObservationIgnored private var lastHomeCheck = Date.distantPast
 
     struct Draft: Identifiable { let id = UUID(); let number: String, name: String, body: String }
@@ -48,6 +49,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     init() {
         nav = Navigator(location: location, settings: settings)
         obd = OBDManager(settings: settings, trips: trips)
+        music = MusicService(settings: settings)
         trips.location = { [location] in location.location }
         nav.speak = { [weak self] in guard let self, self.settings.voiceGuidance else { return }; self.speaker.say($0) }
         obd.onSpeak = { [weak self] in self?.speaker.say($0) }
@@ -60,13 +62,18 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     func start() {
         UIApplication.shared.isIdleTimerDisabled = true
-        location.start(); music.start(); contacts.start(); calendar.start(); obd.resume()
+        location.start(); contacts.start(); calendar.start(); obd.resume()
+        Task {
+            // Spotify may need the screen for a second, and only an app that's fully open can hand over to it.
+            for _ in 0..<40 where UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(100)) }
+            music.start()
+        }
         Task { [weak self] in
             while let self { self.clock = Date(); try? await Task.sleep(for: .seconds(60)) }
         }
     }
     /// Back from another app: pick up anything that changed meanwhile.
-    func resumed() { clock = Date(); calendar.load() }
+    func resumed() { clock = Date(); calendar.load(); if launched { music.resumed() }; launched = true }
 
     func open(_ s: Screen) {
         withAnimation(.spring(duration: 0.38, bounce: 0.12)) { screen = s }
@@ -145,8 +152,8 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
             return "Ready for \(p.name). Tap send when you're happy with it."
         case .play(nil): music.play(); return ""
         case .play(let q?):
-            guard music.allowed else { open(.music); return "Allow music first, then I can play \(q)." }
-            return music.play(matching: q).map { "Playing \($0)." } ?? "I couldn't find \(q) in your library."
+            guard music.ready else { open(.music); return "Set up music first, then I can play \(q)." }
+            return await music.play(matching: q).map { "Playing \($0)." } ?? "I couldn't find \(q)."
         case .pause: music.pause(); return ""
         case .next: music.next(); return ""
         case .previous: music.previous(); return ""

@@ -58,7 +58,7 @@ struct CarPane: View {
         return HStack(alignment: .top) {
                 if moving {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(tall ? 72 : 62, .light)).foregroundStyle((app.speed ?? 0) > app.settings.speedLimit ? c.bad : c.ink).contentTransition(.numericText())
+                        Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(tall ? 72 : 62, .light)).foregroundStyle((app.speed ?? 0) > app.settings.speedLimit ? ? c.bad : c.ink)
                         Text("km/h").font(.system(size: 15)).foregroundStyle(c.dim)
                     }.frame(height: tall ? 66 : 56)
                 } else {
@@ -104,7 +104,7 @@ struct CarPane: View {
         }.buttonStyle(Press())
     }
     private func quick(_ s: String, _ l: String, badge: Color? = nil, _ run: @escaping () -> Void) -> some View {
-        RoundButton(symbol: s, label: l, badge: badge, caption: tall, action: run).frame(maxWidth: .infinity)
+        RoundButton(symbol: s, label: l, badge: badge, caption: true, action: run).frame(maxWidth: .infinity)
     }
 }
 
@@ -148,12 +148,12 @@ struct NowPlayingBar: View {
                     Artwork(size: 46)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(m.title ?? "Nothing playing").font(.system(size: 16, weight: .medium)).foregroundStyle(c.ink)
-                        Text(m.title == nil ? (m.allowed ? "Choose music" : "Set up music") : m.artist).font(.system(size: 14)).foregroundStyle(c.dim)
+                        Text(m.title == nil ? (m.ready ? "Choose music" : "Set up music") : m.artist).font(.system(size: 14)).foregroundStyle(c.dim)
                     }.lineLimit(1)
                     Spacer(minLength: 0)
                 }.frame(maxHeight: .infinity)
             }.buttonStyle(Press())
-            if m.title != nil || m.allowed { Transport() }
+            if m.title != nil || m.ready { Transport() }
         }.padding(.leading, 10).padding(.trailing, 6).frame(height: 66).panel()
     }
 }

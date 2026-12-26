@@ -15,7 +15,7 @@ struct MusicView: View {
             TabPills(items: [(Tab.playing, "Now playing"), (.playlists, "Playlists"), (.albums, "Albums"), (.artists, "Artists"), (.apps, "Other apps")], selection: $tab)
             Group {
                 switch tab {
-                case .playing: if app.music.title == nil && !app.music.allowed { ask } else { player }
+                case .playing: if app.music.title == nil && !app.music.ready { ask } else { player }
                 case .playlists: library(app.music.playlists, "playlists")
                 case .albums: library(app.music.albums, "albums")
                 case .artists: library(app.music.artists, "artists")
@@ -24,8 +24,10 @@ struct MusicView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity).panel()
         }.padding(10)
     }
-    private var ask: some View {
-        EmptyNote(symbol: "music.note", title: "Play your Apple Music", detail: "Kluger Drive controls the Music app, so your playlists keep going when you switch screens.", action: app.music.asked ? nil : "Allow music") { Task { await app.music.request() } }
+    @ViewBuilder private var ask: some View {
+        if app.music.onSpotify { SpotifySetup() } else {
+            EmptyNote(symbol: "music.note", title: "Play your Apple Music", detail: app.music.asked ? "Turn on Media & Apple Music for Kluger Drive in iPhone Settings." : "Kluger Drive controls the Music app, so your playlists keep going when you switch screens.", action: app.music.asked ? nil : "Allow music") { Task { await app.music.request() } }
+        }
     }
     private var player: some View {
         let m = app.music
@@ -37,7 +39,7 @@ struct MusicView: View {
                 VStack(spacing: 12) {
                     VStack(spacing: 3) {
                         Text(m.title ?? "Nothing playing").font(.system(size: 26, weight: .medium)).foregroundStyle(c.ink).lineLimit(2)
-                        Text(m.title == nil ? "Pick a playlist to start" : [m.artist, m.album].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 17)).foregroundStyle(c.dim).lineLimit(1)
+                        Text(m.title == nil ? app.music.problem ?? (app.music.onSpotify ? "Press play to start Spotify" : "Pick a playlist to start") : [m.artist, m.album].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 17)).foregroundStyle(c.dim).lineLimit(1)
                     }.multilineTextAlignment(.center)
                     TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                         VStack(spacing: 5) {
@@ -57,7 +59,7 @@ struct MusicView: View {
     private func clock(_ s: Double) -> String { let i = Int(max(0, s)); return "\(i / 60):\(String(format: "%02d", i % 60))" }
 
     @ViewBuilder private func library(_ list: [MusicList], _ what: String) -> some View {
-        if !app.music.allowed { ask } else if list.isEmpty { EmptyNote(symbol: "music.note.list", title: "No \(what) yet", detail: "Add some in the Music app and they'll appear here.") } else {
+        if !app.music.ready { ask } else if list.isEmpty { EmptyNote(symbol: "music.note.list", title: "No \(what) yet", detail: app.music.onSpotify ? "They appear here once Spotify has started. Press play on Now playing." : "Add some in the Music app and they'll appear here.") } else {
             ScrollView { LazyVStack(spacing: 0) { ForEach(list) { p in PlaceRow(symbol: "play.circle.fill", title: p.title, detail: p.subtitle) { app.music.play(p); withAnimation { tab = .playing } } } }.padding(.vertical, 8) }
         }
     }
@@ -70,6 +72,41 @@ struct MusicView: View {
                 }
             }
         }
+    }
+}
+
+/// Spotify only answers apps it knows, so the first time needs an ID from Spotify's own site.
+struct SpotifySetup: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var c
+    @Environment(\.openURL) private var openURL
+    @State private var id = ""
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Connect Spotify").font(.system(size: 24, weight: .medium)).foregroundStyle(c.ink)
+                Text("One-time setup. It needs Spotify Premium and the Spotify app on this iPhone.").foregroundStyle(c.dim)
+                step(1, "On Spotify's developer site, log in and create an app. Tick iOS.")
+                step(2, "Paste in this redirect address and bundle ID.")
+                HStack(spacing: 8) { copy(SpotifyRemote.redirect); copy("app.klugerdrive.ios") }.padding(.leading, 34)
+                step(3, "Copy the Client ID it gives you and paste it here.")
+                HStack(spacing: 8) {
+                    TextField("Client ID", text: $id).autocorrectionDisabled().textInputAutocapitalization(.never).font(.system(size: 16, design: .monospaced)).padding(.horizontal, 13).frame(height: 46).background(c.raised, in: .rect(cornerRadius: 10, style: .continuous))
+                    PillButton("Connect", filled: true) { app.music.connectSpotify(id) }.disabled(!valid).opacity(valid ? 1 : 0.4)
+                }.padding(.leading, 34)
+                PillButton("Open Spotify's developer site", "safari") { openURL(URL(string: "https://developer.spotify.com/dashboard")!) }
+                if let p = app.music.problem { Text(p).foregroundStyle(c.bad) }
+            }.font(.system(size: 16)).padding(20).frame(maxWidth: 620, alignment: .leading).frame(maxWidth: .infinity)
+        }.scrollDismissesKeyboard(.immediately)
+    }
+    private var valid: Bool { let t = id.trimmingCharacters(in: .whitespacesAndNewlines); return t.count == 32 && t.allSatisfy(\.isHexDigit) }
+    private func step(_ n: Int, _ t: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(n)").font(.dial(17)).foregroundStyle(c.dim).frame(width: 22); Text(t).foregroundStyle(c.ink) }
+    }
+    private func copy(_ t: String) -> some View {
+        Button { UIPasteboard.general.string = t; app.obd.alert = CarAlert(title: "Copied", detail: t, symbol: "doc.on.doc", critical: false) } label: {
+            HStack(spacing: 8) { Text(t).font(.system(size: 14, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.7); Image(systemName: "doc.on.doc").font(.system(size: 13)) }.foregroundStyle(c.ink).padding(.horizontal, 12).frame(height: 44).background(c.raised, in: .rect(cornerRadius: 10, style: .continuous))
+        }.buttonStyle(Press()).accessibilityLabel("Copy \(t)")
     }
 }
 
@@ -292,6 +329,13 @@ struct SettingsView: View {
                     Toggle("Voice only while moving", isOn: $s.lockTyping).frame(minHeight: 44)
                     Toggle("Avoid tolls", isOn: $s.avoidTolls).frame(minHeight: 44)
                     Toggle("Avoid motorways", isOn: $s.avoidHighways).frame(minHeight: 44)
+                }
+                section("Music") {
+                    Picker("Music app", selection: Binding(get: { s.musicSource }, set: { app.music.use($0) })) { ForEach(MusicSource.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
+                    if s.musicSource == .spotify {
+                        Toggle("Start playing when I open the app", isOn: $s.autoPlay).frame(minHeight: 44)
+                        if s.spotifyID.isEmpty { PillButton("Set up Spotify", filled: true) { app.open(.music) } } else { PillButton("Set up Spotify again") { app.music.connectSpotify(""); app.open(.music) } }
+                    }
                 }
                 section("Kluger") {
                     Toggle("Connect automatically", isOn: $s.autoConnect).frame(minHeight: 44)

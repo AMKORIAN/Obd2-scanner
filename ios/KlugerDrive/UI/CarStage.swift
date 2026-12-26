@@ -38,8 +38,8 @@ struct CarStage: View {
     }
 
     private func headlights(_ k: Double) -> some View {
-        let glow = RadialGradient(colors: [Color.white.opacity(c.night ? 0.55 : 0.8), Color.white.opacity(0)], center: .center, startRadius: 0, endRadius: 620 * k)
-        return Circle().fill(glow).frame(width: 1240 * k, height: 1240 * k).scaleEffect(y: 0.7).position(x: 240 * k, y: 935 * k)
+        let glow = RadialGradient(colors: [Color.white.opacity(c.night ? 0.55 : 0.8), Color.white.opacity(0)], center: .center, startRadius: 0, endRadius: 430 * k)
+        return Circle().fill(glow).frame(width: 860 * k, height: 860 * k).scaleEffect(y: 0.7).position(x: 240 * k, y: 935 * k)
     }
     private func shadow(_ k: Double) -> some View {
         Ellipse().fill(Color.black.opacity(0.28)).frame(width: 4500 * k, height: 90 * k).blur(radius: 60 * k).offset(y: 1700 * k)

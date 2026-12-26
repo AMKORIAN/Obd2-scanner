@@ -26,4 +26,5 @@ shot connect 6 -land -screen kluger -look night
 shot p-gauges 16 -demo -screen kluger -tab gauges -look night
 shot p-grid 6 -demo -screen grid -look day
 shot p-drive 30 -demo -screen maps -look night -drive "Bondi Beach"
+shot spotify 8 -land -screen music -look night
 shot boot 2 -land

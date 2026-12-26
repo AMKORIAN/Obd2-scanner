@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import SpotifyiOS
 import SwiftUI
 
 /// Speaks directions and alerts, ducking whatever music is playing.
@@ -30,9 +31,10 @@ import SwiftUI
     }
 }
 
-struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String, items: MPMediaItemCollection }
+/// A playlist, album or artist. From Spotify the id is its address; from Apple Music `items` holds the songs.
+struct MusicList: Identifiable { let id: String, title: String, subtitle: String; var items: MPMediaItemCollection? }
 
-/// Controls the Music app: what plays here keeps playing there.
+/// Controls Spotify or the Music app: what plays here keeps playing there.
 @MainActor @Observable final class MusicService {
     private(set) var title: String?
     private(set) var artist = ""
@@ -58,7 +60,73 @@ struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String
 
     private static let plain = Color(red: 0.30, green: 0.33, blue: 0.38)
 
-    func start() { if allowed { hook() } }
+    @ObservationIgnored private let settings: Settings
+    @ObservationIgnored let spotify = SpotifyRemote()
+    @ObservationIgnored private var position = 0.0
+    @ObservationIgnored private var positionAt = Date()
+    @ObservationIgnored private var artworkFor = ""
+    @ObservationIgnored private var hooked = false
+    var problem: String?
+
+    init(settings: Settings) {
+        self.settings = settings
+        spotify.onProblem = { [weak self] in self?.problem = $0 }
+        spotify.onLink = { [weak self] on in
+            guard let self, self.onSpotify else { return }
+            if on { self.problem = nil; Task { await self.loadSpotify() } } else { self.position = self.elapsed; self.positionAt = Date(); self.playing = false }
+        }
+        spotify.onState = { [weak self] s in self?.spotifyChanged(s) }
+    }
+
+    var onSpotify: Bool { settings.musicSource == .spotify }
+    /// Set up well enough to press play.
+    var ready: Bool { onSpotify ? !settings.spotifyID.isEmpty : allowed }
+
+    func start() {
+        spotify.use(settings.spotifyID)
+        if !onSpotify { if allowed { hook() }; return }
+        guard ready, !demo else { return }
+        // Something else is already playing, perhaps Spotify itself, so don't talk over it.
+        if settings.autoPlay, !AVAudioSession.sharedInstance().isOtherAudioPlaying { spotify.play("") } else { spotify.reconnect() }
+    }
+    /// Back in the app: catch up with Spotify, but never switch apps uninvited.
+    func resumed() { if onSpotify, !demo { spotify.reconnect() } }
+    func suspended() { if onSpotify { spotify.disconnect() } }
+
+    func connectSpotify(_ id: String) {
+        problem = nil; demo = false; clear()
+        settings.spotifyID = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        spotify.use(settings.spotifyID)
+        if !settings.spotifyID.isEmpty { spotify.play("") }
+    }
+
+    func use(_ s: MusicSource) {
+        guard s != settings.musicSource else { return }
+        pause(); spotify.disconnect(); demo = false
+        settings.musicSource = s; clear()
+        if s == .spotify { spotify.reconnect() } else if allowed { hook() }
+    }
+    private func clear() { title = nil; artist = ""; album = ""; artwork = nil; tint = Self.plain; playing = false; duration = 0; playlists = []; albums = []; artists = []; artworkFor = "" }
+
+    private func spotifyChanged(_ s: SPTAppRemotePlayerState) {
+        guard onSpotify, !demo else { return }
+        let t = s.track
+        title = t.name; artist = t.artist.name; album = t.album.name
+        duration = Double(t.duration) / 1000; position = Double(s.playbackPosition) / 1000; positionAt = Date()
+        playing = !s.isPaused; shuffle = s.playbackOptions.isShuffling
+        let uri = t.uri
+        guard uri != artworkFor else { return }
+        artworkFor = uri
+        spotify.artwork(t) { [weak self] i in
+            guard let self, self.artworkFor == uri else { return }
+            self.artwork = i; self.tint = Self.averageColour(i) ?? Self.plain
+        }
+    }
+    private func loadSpotify() async {
+        if let l = await spotify.library(.playlists) { playlists = l }
+        if let l = await spotify.library(.albums) { albums = l }
+        if let l = await spotify.library(.artists) { artists = l }
+    }
 
     func request() async {
         let s = await withCheckedContinuation { c in MPMediaLibrary.requestAuthorization { @Sendable in c.resume(returning: $0) } }
@@ -67,6 +135,8 @@ struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String
     }
 
     private func hook() {
+        guard !hooked else { refresh(); return }
+        hooked = true
         player.beginGeneratingPlaybackNotifications()
         for n in [Notification.Name.MPMusicPlayerControllerNowPlayingItemDidChange, .MPMusicPlayerControllerPlaybackStateDidChange] {
             NotificationCenter.default.addObserver(forName: n, object: player, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
@@ -76,7 +146,7 @@ struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String
     }
 
     private func refresh() {
-        guard !demo else { return }
+        guard !demo, !onSpotify else { return }
         let i = player.nowPlayingItem
         title = i?.title; artist = i?.artist ?? ""; album = i?.albumTitle ?? ""; duration = i?.playbackDuration ?? 0
         playing = player.playbackState == .playing
@@ -87,7 +157,7 @@ struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String
 
     private func loadLibrary() async {
         func pack(_ q: MPMediaQuery, _ name: (MPMediaItemCollection) -> String?, _ sub: (MPMediaItemCollection) -> String) -> [MusicList] {
-            (q.collections ?? []).prefix(300).compactMap { c in name(c).map { MusicList(id: c.persistentID, title: $0, subtitle: sub(c), items: c) } }
+            (q.collections ?? []).prefix(300).compactMap { c in name(c).map { MusicList(id: "\(c.persistentID)", title: $0, subtitle: sub(c), items: c) } }
         }
         playlists = pack(.playlists(), { $0.value(forProperty: MPMediaPlaylistPropertyName) as? String }, { "\($0.count) songs" })
         albums = pack(.albums(), { $0.representativeItem?.albumTitle }, { $0.representativeItem?.albumArtist ?? "" })
@@ -95,7 +165,7 @@ struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String
     }
 
     func useDemo() {
-        guard !allowed else { return }
+        guard !ready else { return }
         demo = true; demoIndex = 0; demoElapsed = 41; demoSince = Date(); playing = true
         applyDemo()
     }
@@ -104,12 +174,14 @@ struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String
 
     var elapsed: Double {
         if demo { return min(duration, demoElapsed + (playing ? Date().timeIntervalSince(demoSince) : 0)) }
+        if onSpotify { return min(duration, position + (playing ? Date().timeIntervalSince(positionAt) : 0)) }
         let t = allowed ? player.currentPlaybackTime : 0
         return t.isFinite ? t : 0
     }
 
     func toggle() {
         if demo { if playing { demoElapsed = elapsed } else { demoSince = Date() }; playing.toggle(); return }
+        if onSpotify { if playing { spotify.pause() } else { spotify.play("") }; return }
         if playing { player.pause() } else { player.play() }
     }
     func play() { if !playing { toggle() } }
@@ -118,17 +190,24 @@ struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String
     func previous() { step(-1) }
     private func step(_ d: Int) {
         if demo { demoIndex = (demoIndex + d + demoTracks.count) % demoTracks.count; demoElapsed = 0; demoSince = Date(); applyDemo(); return }
+        if onSpotify { if d > 0 { spotify.next() } else if elapsed > 4 { seek(0) } else { spotify.previous() }; return }
         if d > 0 { player.skipToNextItem() } else if elapsed > 4 { player.skipToBeginning() } else { player.skipToPreviousItem() }
     }
-    func seek(_ s: Double) { if demo { demoElapsed = s; demoSince = Date() } else { player.currentPlaybackTime = s } }
-    func toggleShuffle() { shuffle.toggle(); if !demo { player.shuffleMode = shuffle ? .songs : .off } }
-    func play(_ c: MusicList) { player.setQueue(with: c.items); player.play() }
+    func seek(_ s: Double) { if demo { demoElapsed = s; demoSince = Date() } else if onSpotify { position = s; positionAt = Date(); spotify.seek(s) } else { player.currentPlaybackTime = s } }
+    func toggleShuffle() { shuffle.toggle(); if demo { return }; if onSpotify { spotify.shuffle(shuffle) } else { player.shuffleMode = shuffle ? .songs : .off } }
+    func play(_ c: MusicList) {
+        if let i = c.items { player.setQueue(with: i); player.play() } else { spotify.play(c.id) }
+    }
 
     /// Voice search across the library. Returns what it started, or nil.
-    func play(matching text: String) -> String? {
-        guard allowed else { return nil }
+    func play(matching text: String) async -> String? {
+        guard ready else { return nil }
         let t = text.lowercased()
         if let c = (playlists + albums + artists).first(where: { $0.title.lowercased().contains(t) }) { play(c); return c.title }
+        if onSpotify {
+            guard let hit = await spotify.search(text) else { return nil }
+            play(hit); return hit.title
+        }
         let q = MPMediaQuery.songs()
         q.addFilterPredicate(MPMediaPropertyPredicate(value: text, forProperty: MPMediaItemPropertyTitle, comparisonType: .contains))
         guard let i = q.items, let first = i.first else { return nil }

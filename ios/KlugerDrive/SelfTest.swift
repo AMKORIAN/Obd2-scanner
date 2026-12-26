@@ -55,12 +55,12 @@ import SwiftUI
             note(nav.remaining < whole - 100 && (app.speed ?? 0) > 5, "preview drives (\(Int(whole - nav.remaining)) m at \(Int(app.speed ?? 0)) km/h)")
             await nav.choose(goal); note(!app.location.simulated && !nav.previewDrive, "choosing again ends the preview")
             nav.cancel()
-        }
+        } else { note(false, "no destination, so routes and preview weren't tested") }
         if let near {
             await nav.choose(near); nav.start(preview: true)
             note(await until(150) { nav.phase == .arrived }, "arrives at \(near.name)")
             note(!app.location.simulated, "GPS is back after arriving"); nav.cancel()
-        }
+        } else { note(false, "no petrol station, so arriving wasn't tested") }
 
         for (say, want) in [("how's my car", "Health score"), ("any trouble codes", "code"), ("how much fuel", "percent"), ("what's the weather", "degrees"), ("how fast am I going", "kilometres"), ("blah blah", "I heard")] {
             let a = await app.handle(say); note(a.contains(want), "“\(say)”: \(a)")

@@ -84,7 +84,7 @@ import SwiftUI
         let id = searchID
         defer { if id == searchID { busy = false } }
         do {
-            var items = try await MKLocalSearch(request: r).start().mapItems
+            var items = try await Self.find(r)
             guard id == searchID else { return }
             if let me = location.location { items.sort { me.distance(from: $0.placemark.location ?? me) < me.distance(from: $1.placemark.location ?? me) } }
             query = ""
@@ -96,12 +96,20 @@ import SwiftUI
         } catch { if id == searchID { self.error = "Couldn't search. Check your mobile signal." } }
     }
 
+    /// One quiet retry: the first search after a weak signal often fails and the next one works.
+    private static func find(_ r: MKLocalSearch.Request) async throws -> [MKMapItem] {
+        if let first = try? await MKLocalSearch(request: r).start().mapItems, !first.isEmpty { return first }
+        try await Task.sleep(for: .seconds(1))
+        do { return try await MKLocalSearch(request: r).start().mapItems }
+        catch let e as MKError where e.code == .placemarkNotFound { return [] }
+    }
+
     /// Finds the single best match, for voice requests.
     func bestMatch(_ text: String) async -> Place? {
         let r = MKLocalSearch.Request()
         r.naturalLanguageQuery = text
         if let g = region { r.region = g }
-        return try? await MKLocalSearch(request: r).start().mapItems.first.map(Self.place)
+        return try? await Self.find(r).first.map(Self.place)
     }
 
     static func place(_ m: MKMapItem) -> Place {

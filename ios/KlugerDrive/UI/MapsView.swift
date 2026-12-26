@@ -32,15 +32,15 @@ struct DriveMap: View {
                 if i != nav.selected, nav.phase == .choosing { MapPolyline(r.polyline).stroke(.gray.opacity(0.7), style: .init(lineWidth: 6, lineCap: .round, lineJoin: .round)) }
             }
             if let r = nav.route {
-                MapPolyline(r.polyline).stroke(.white.opacity(0.9), style: .init(lineWidth: 11, lineCap: .round, lineJoin: .round))
-                MapPolyline(r.polyline).stroke(c.route, style: .init(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                MapPolyline(r.polyline).stroke(.white.opacity(0.9), style: .init(lineWidth: 11, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
+                MapPolyline(r.polyline).stroke(c.route, style: .init(lineWidth: 7, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
             }
             if let d = nav.destination { Marker(d.name, systemImage: "flag.fill", coordinate: d.coordinate).tint(c.bad) }
             if nav.phase == .results { ForEach(Array(nav.results.enumerated()), id: \.offset) { i, m in Marker(m.name ?? "", monogram: Text("\(i + 1)"), coordinate: m.placemark.coordinate).tint(c.fill) } }
             if let p = nav.parked, !nav.isDriving, (nav.distance(to: p) ?? 0) > 40 { Marker("Kluger", systemImage: "car.fill", coordinate: p.coordinate).tint(Color(hex: 0x2B2E33)) }
             if !following, let l = app.location.location { Annotation("", coordinate: l.coordinate) { CarPuck().scaleEffect(0.8) } }
         }
-        .mapStyle(satellite ? .hybrid(elevation: .realistic, showsTraffic: true) : .standard(elevation: .realistic, emphasis: nav.isDriving ? .muted : .automatic, showsTraffic: true))
+        .mapStyle(satellite ? .hybrid(elevation: nav.isDriving ? .flat : .realistic, showsTraffic: true) : .standard(elevation: nav.isDriving ? .flat : .realistic, emphasis: nav.isDriving ? .muted : .automatic, showsTraffic: true))
         .mapFeatureSelectionDisabled { $0.kind != .pointOfInterest }
         .mapControls {}
         .safeAreaPadding(insets)
@@ -111,7 +111,7 @@ struct MapsView: View {
                         panel.frame(maxWidth: tall ? .infinity : side, maxHeight: tall ? g.size.height * (typing ? 0.95 : 0.44) : .infinity, alignment: .top).panel(18).padding(10)
                     }
                 }
-                controls.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: tall ? .topTrailing : .trailing).padding(.trailing, 12).padding(.top, tall ? (nav.isDriving ? 130 : 12) : 0)
+                controls.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: tall ? .topTrailing : .trailing).padding(.trailing, 12).padding(.top, tall ? (nav.isDriving ? 150 : 12) : 0)
             }
         }
         .onChange(of: nav.phase) { typing = false }
