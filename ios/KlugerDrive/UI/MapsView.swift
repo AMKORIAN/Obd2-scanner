@@ -351,7 +351,7 @@ struct MapPane: View {
                         if let p = nav.parked, (nav.distance(to: p) ?? 0) > 60 { PlaceRow(symbol: "car.fill", title: "Walk to my Kluger", detail: p.subtitle) { nav.openInAppleMaps(p, walking: true) } }
                         ForEach(app.settings.saved) { p in PlaceRow(symbol: "star.fill", title: p.name, detail: p.subtitle) { Task { await nav.choose(p) } } }
                         ForEach(app.settings.recentPlaces.filter { !app.settings.saved.contains($0) }) { p in PlaceRow(symbol: "clock", title: p.name, detail: p.subtitle) { Task { await nav.choose(p) } } }
-                        PlaceRow(symbol: "parkingsign.circle", title: "Save parking spot", detail: "Remember where the car is now") { nav.saveParking(announce: true) }
+                        PlaceRow(symbol: "parkingsign.circle", title: "Save parking spot", detail: "Remember where the car is now") { Task { await app.saveParking() } }
                     }
                 }.padding(.bottom, 8)
             }.scrollDismissesKeyboard(.immediately)

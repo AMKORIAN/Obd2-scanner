@@ -56,12 +56,42 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         trips.location = { [location] in location.location }
         nav.speak = { [weak self] in guard let self, self.settings.voiceGuidance else { return }; self.speaker.say($0) }
         obd.onSpeak = { [weak self] in self?.speaker.say($0) }
-        obd.onEngineOff = { [weak self] in guard let self, !self.obd.isDemo else { return }; self.nav.saveParking() }
+        obd.onEngine = { [weak self] in self?.engine($0) }
         voice.onSpeak = { [weak self] in self?.speaker.say($0, always: true) }
         voice.onMicrophone = { [weak self] on in if on { self?.speaker.stop() }; self?.speaker.hold = on }
         voice.onCommand = { [weak self] in await self?.handle($0) ?? "" }
         location.onUpdate = { [weak self] l in self?.moved(l) }
     }
+
+    @ObservationIgnored private var parking: Task<Void, Never>?
+
+    /// Follows the real car's engine: location keeps running through the trip, and the spot is saved before it's let go.
+    private func engine(_ e: OBDManager.Engine) {
+        switch e {
+        case .started: location.keepRunning(.trip, true)
+        case .resumed: parking?.cancel(); nav.engineResumed()
+        case .stopped: parking = Task { await nav.engineStopped() }
+        case .tripEnded:
+            let last = parking
+            Task {
+                await last?.value
+                nav.tripEnded()
+                // Another trip may have begun while the last position came in.
+                if !obd.tripRunning { location.keepRunning(.trip, false) }
+            }
+        }
+    }
+
+    /// Asked for by hand, so say how it went.
+    func saveParking() async {
+        let ok = await nav.saveParking()
+        if ok, settings.voiceGuidance { speaker.say("Parking spot saved.") }
+        obd.alert = ok ? CarAlert(title: "Parking spot saved", detail: "", symbol: "parkingsign.circle", critical: false)
+            : CarAlert(title: "Parking spot not saved", detail: "Your iPhone couldn't get an accurate position just now. \(nav.parked == nil ? "Try again outside." : "The last spot is still saved.")", symbol: "location.slash", critical: false)
+    }
+
+    /// Going to the background: the app may not come back, so nothing should be left unsaved.
+    func suspended() { obd.checkpoint(); music.suspended() }
 
     func start() {
         UIApplication.shared.isIdleTimerDisabled = true

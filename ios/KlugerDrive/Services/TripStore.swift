@@ -6,6 +6,8 @@ struct TripEvent: Codable, Hashable { var t: Double, type: DriveEventType, lat: 
 struct Trip: Codable, Identifiable, Hashable {
     var id = UUID()
     var summary: TripSummary, samples: [TripSample], events: [TripEvent], demo: Bool
+    /// True for a drive that was cut off and picked up at the next launch.
+    var recovered: Bool?
     var path: [CLLocationCoordinate2D] { samples.compactMap { s in s.lat.flatMap { la in s.lon.map { .init(latitude: la, longitude: $0) } } } }
 
     var csv: String {
@@ -28,15 +30,37 @@ struct Trip: Codable, Identifiable, Hashable {
     @ObservationIgnored private var samples: [TripSample] = []
     @ObservationIgnored private var events: [TripEvent] = []
     @ObservationIgnored private var active = false
-    @ObservationIgnored private let folder = URL.applicationSupportDirectory.appending(path: "Trips")
+    @ObservationIgnored private var current = UUID()
+    @ObservationIgnored private let folder: URL
+    /// The drive under way. It shares its id with the finished trip, so the two can never both count.
+    private var draft: URL { folder.appending(path: "Unfinished.tripdraft") }
+    static let minimumKm = 0.2
 
-    init() {
+    init(folder: URL = .applicationSupportDirectory.appending(path: "Trips")) {
+        self.folder = folder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        trips = files.compactMap { try? JSONDecoder().decode(Trip.self, from: Data(contentsOf: $0)) }.sorted { $0.summary.start > $1.summary.start }
+        trips = files.filter { $0.pathExtension == "json" }.compactMap { try? JSONDecoder().decode(Trip.self, from: Data(contentsOf: $0)) }.sorted { $0.summary.start > $1.summary.start }
+        recover()
     }
 
-    func begin() { samples = []; events = []; active = true }
+    private func recover() {
+        guard let d = try? Data(contentsOf: draft) else { return }
+        if var t = try? JSONDecoder().decode(Trip.self, from: d), t.summary.km > Self.minimumKm, !trips.contains(where: { $0.id == t.id }) {
+            t.recovered = true
+            guard write(t) else { return }   // Keep the draft and try again next time.
+            trips.append(t); trips.sort { $0.summary.start > $1.summary.start }
+        }
+        try? FileManager.default.removeItem(at: draft)
+    }
+
+    func begin() { samples = []; events = []; active = true; current = UUID() }
+
+    /// Writes the drive so far. Called about once a minute and when the app leaves the screen.
+    func checkpoint(_ s: TripSummary, demo: Bool) {
+        guard active, s.km > Self.minimumKm, let d = try? JSONEncoder().encode(Trip(id: current, summary: s, samples: samples, events: events, demo: demo)) else { return }
+        try? d.write(to: draft, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
 
     func sample(_ r: Readings, trip: TripSummary) {
         let now = Date().timeIntervalSince1970
@@ -54,13 +78,17 @@ struct Trip: Codable, Identifiable, Hashable {
     func finish(_ s: TripSummary, demo: Bool) {
         guard active else { return }
         active = false
-        guard s.km > 0.2 else { return }
-        add(Trip(summary: s, samples: samples, events: events, demo: demo))
-    }
-
-    func add(_ t: Trip) {
+        guard s.km > Self.minimumKm else { try? FileManager.default.removeItem(at: draft); return }
+        let t = Trip(id: current, summary: s, samples: samples, events: events, demo: demo)
         trips.insert(t, at: 0)
-        if let d = try? JSONEncoder().encode(t) { try? d.write(to: file(t), options: .atomic) }
+        // The draft goes only once the real file is safely there.
+        if write(t) { try? FileManager.default.removeItem(at: draft) } else { checkpoint(t) }
+    }
+    private func checkpoint(_ t: Trip) { if let d = try? JSONEncoder().encode(t) { try? d.write(to: draft, options: .atomic) } }
+
+    private func write(_ t: Trip) -> Bool {
+        guard let d = try? JSONEncoder().encode(t) else { return false }
+        return (try? d.write(to: file(t), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
     }
     func delete(_ t: Trip) { trips.removeAll { $0.id == t.id }; try? FileManager.default.removeItem(at: file(t)) }
     private func file(_ t: Trip) -> URL { folder.appending(path: "\(t.id.uuidString).json") }

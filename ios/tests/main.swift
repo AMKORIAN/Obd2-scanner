@@ -29,8 +29,14 @@ let cases: [(String, VoiceCommand)] = [
     ("Call Sam", .call("sam")), ("Message Sam saying I'm running late", .message("sam", "i'm running late")), ("play some music", .play(nil)), ("Play Midnight Oil", .play("midnight oil")),
     ("skip this song", .next), ("stop navigation", .stopNavigation), ("How's my car?", .engine), ("any codes?", .codes), ("how much petrol have I got", .fuel), ("will it rain today", .weather),
     ("where did I park", .parked), ("when will I arrive", .eta), ("pause", .pause), ("go to work", .goWork), ("I'm hungry", .nearby("fast food")), ("take me to the train station", .navigate("the train station")),
+    ("Take me home please", .goHome), ("please take me home", .goHome), ("Take me home, please.", .goHome), ("Could you please take me to work", .goWork), ("find petrol please", .nearby("petrol station")), ("call Sam please", .call("sam")),
+    ("How far can I go", .fuel), ("how far until empty", .fuel), ("How far can I go before I run out?", .fuel), ("How far to go", .eta), ("how far is it", .eta),
+    ("play Please Please Me", .play("please please me")), ("Play Say Please", .play("say please")), ("please play Say Please", .play("say please")), ("play some music please", .play(nil)),
+    ("message Sam saying call me please", .message("sam", "call me please")), ("tell Sam that please means please", .message("sam", "please means please")), ("Message Sam please", .message("sam", "")),
 ]
 for (s, want) in cases { let got = VoiceCommand.parse(s); check(got == want, "“\(s)” → \(got)") }
+
+check(ParkingRule.usable(age: 29, accuracy: 12) && !ParkingRule.usable(age: 31, accuracy: 12) && !ParkingRule.usable(age: 2, accuracy: 150) && !ParkingRule.usable(age: 2, accuracy: -1), "parking needs a recent, accurate position")
 
 // Fuel: receipts laid out the way the big chains print them.
 let syd = TimeZone(identifier: "Australia/Sydney")!

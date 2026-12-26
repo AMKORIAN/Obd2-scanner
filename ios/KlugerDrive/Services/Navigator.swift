@@ -220,7 +220,7 @@ import SwiftUI
         searchID += 1; busy = false; paused = nil; onward = nil; item = nil
         phase = .idle; routes = []; results = []; destination = nil; turn = nil; after = nil; snapped = nil; snappedBearing = nil
         passed = []; arrow = []; arrowHead = []; rerouting = false; query = ""; error = nil
-        location.setBackground(false)
+        location.keepRunning(.directions, false)
     }
 
     // MARK: Guidance
@@ -234,7 +234,7 @@ import SwiftUI
         begin(r)
         previewDrive = preview
         phase = .driving
-        location.setBackground(!preview)
+        location.keepRunning(.directions, !preview)
         speak?("Starting route to \(d.name). \(Self.minutes(remainingTime)).")
         if preview { runPreview() } else if let l = location.location { update(l) }
     }
@@ -306,7 +306,7 @@ import SwiftUI
         stopPreview()
         phase = .arrived
         guard onward == nil else { return }
-        location.setBackground(false)
+        location.keepRunning(.directions, false)
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(60))
             if let self, self.phase == .arrived { self.cancel() }
@@ -365,12 +365,23 @@ import SwiftUI
 
     // MARK: Extras
 
-    func saveParking(announce: Bool = false) {
-        guard !location.simulated, let l = location.location, l.horizontalAccuracy < 100 else { return }
-        parked = Place(name: "Kluger", subtitle: "Parked \(Date().formatted(date: .abbreviated, time: .shortened))",
-                       latitude: l.coordinate.latitude, longitude: l.coordinate.longitude)
-        if announce { speak?("Parking spot saved.") }
+    /// The spot before the engine stopped, in case it was only a stall.
+    @ObservationIgnored private var spotBefore: Place??
+
+    /// Remembers where the car is. Without a recent, accurate position the last saved spot is kept.
+    @discardableResult func saveParking() async -> Bool {
+        guard let l = await location.fresh() else { return false }
+        parked = Place(name: "Kluger", subtitle: "Parked \(Date().formatted(date: .abbreviated, time: .shortened))", latitude: l.coordinate.latitude, longitude: l.coordinate.longitude)
+        return true
     }
+    /// The engine stopped, so this is probably the spot.
+    func engineStopped() async {
+        let before = parked
+        if await saveParking() { spotBefore = .some(before) }
+    }
+    /// It started again before the trip ended, so the car wasn't parked after all.
+    func engineResumed() { if let b = spotBefore { parked = b; spotBefore = nil } }
+    func tripEnded() { spotBefore = nil }
 
     func openInAppleMaps(_ p: Place, walking: Bool = false) {
         let m = MKMapItem(placemark: MKPlacemark(coordinate: p.coordinate))

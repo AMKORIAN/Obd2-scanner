@@ -102,6 +102,30 @@ import SwiftUI
         let was = app.music.playing; app.music.toggle(); note(app.music.playing != was, "play and pause")
         app.music.seek(60); note(abs(app.music.elapsed - 60) < 2, "seek")
 
+        // Unfinished trips, in a folder of their own.
+        let dir = URL.temporaryDirectory.appending(path: "TripTest-\(UUID().uuidString)")
+        var s = TripSummary(); s.km = 3.2
+        let one = TripStore(folder: dir); one.begin(); one.checkpoint(s, demo: true)
+        let two = TripStore(folder: dir)
+        note(two.trips.count == 1 && two.trips.first?.recovered == true && two.trips.first?.demo == true && two.trips.first?.summary.km == 3.2, "a cut-off trip is recovered")
+        note(TripStore(folder: dir).trips.count == 1, "and only once")
+        let three = TripStore(folder: dir); three.begin(); three.checkpoint(s, demo: false); s.km = 4; three.finish(s, demo: false)
+        note(TripStore(folder: dir).trips.count == 2, "a finished trip leaves nothing to recover")
+        let four = TripStore(folder: dir); s.km = 0.1; four.begin(); four.checkpoint(s, demo: false)
+        note(TripStore(folder: dir).trips.count == 2, "a trip under 0.2 km isn't recovered")
+        try? FileManager.default.removeItem(at: dir)
+
+        // Two reasons to keep location running: neither may switch the other off.
+        let place = app.location
+        place.keepRunning(.trip, true); place.keepRunning(.directions, true); place.keepRunning(.directions, false)
+        note(place.needs == [.trip], "ending directions leaves the trip's location on")
+        place.keepRunning(.directions, true); place.keepRunning(.trip, false)
+        note(place.needs == [.directions], "ending the trip leaves the directions' location on")
+        place.keepRunning(.directions, false)
+        let spot = nav.parked
+        note(await nav.saveParking() && nav.parked != nil, "saves a parking spot from a fresh position")
+        await nav.engineStopped(); nav.engineResumed(); nav.parked = spot
+
         await obd.clearCodes(); note(obd.faults.stored.isEmpty && obd.codeError == nil, "clears codes")
         note(await until(90) { obd.trip.km > 0.25 }, "trip distance counts")
         let trips = app.trips.trips.count

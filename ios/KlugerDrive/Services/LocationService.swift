@@ -23,11 +23,35 @@ import SwiftUI
         if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() } else { manager.startUpdatingLocation() }
     }
 
-    /// Keeps directions talking with the screen off, only while navigating.
-    func setBackground(_ on: Bool) {
+    /// Why location should keep running with the screen off. Each reason ends on its own.
+    enum Need { case directions, trip }
+    private(set) var needs: Set<Need> = []
+
+    func keepRunning(_ n: Need, _ on: Bool) {
+        if on { needs.insert(n) } else { needs.remove(n) }
+        applyBackground()
+    }
+    private func applyBackground() {
         guard manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways else { return }
+        let on = !needs.isEmpty
+        guard manager.allowsBackgroundLocationUpdates != on else { return }
         manager.allowsBackgroundLocationUpdates = on
         manager.showsBackgroundLocationIndicator = on
+    }
+
+    /// Where the phone is right now: a position no older than `age`, waiting a little for one if needed.
+    func fresh(within age: TimeInterval = 30, wait: TimeInterval = 8) async -> CLLocation? {
+        func good() -> CLLocation? { location.flatMap { !simulated && ParkingRule.usable(age: -$0.timestamp.timeIntervalSinceNow, accuracy: $0.horizontalAccuracy, limit: age) ? $0 : nil } }
+        if let l = good() { return l }
+        guard !simulated, authorization == .authorizedWhenInUse || authorization == .authorizedAlways else { return nil }
+        manager.startUpdatingLocation()   // Asking again makes iOS report a new fix.
+        let end = Date().addingTimeInterval(wait)
+        while Date() < end {
+            try? await Task.sleep(for: .milliseconds(250))
+            if Task.isCancelled { return nil }
+            if let l = good() { return l }
+        }
+        return nil
     }
 
     var gpsSpeed: Double? { location.flatMap { $0.speed >= 0 ? $0.speed * 3.6 : nil } }
@@ -50,7 +74,7 @@ import SwiftUI
     }
     func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
         authorization = m.authorizationStatus
-        if authorization == .authorizedWhenInUse || authorization == .authorizedAlways { m.startUpdatingLocation() }
+        if authorization == .authorizedWhenInUse || authorization == .authorizedAlways { m.startUpdatingLocation(); applyBackground() }
     }
     func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {}
 }

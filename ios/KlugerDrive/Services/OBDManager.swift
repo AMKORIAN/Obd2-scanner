@@ -27,7 +27,13 @@ struct CarAlert: Identifiable, Equatable {
     var codeError: String?
 
     @ObservationIgnored var onSpeak: ((String) -> Void)?
-    @ObservationIgnored var onEngineOff: (() -> Void)?
+    /// What the real car's engine is doing. The demo car never reports.
+    enum Engine { case started, stopped, resumed, tripEnded }
+    @ObservationIgnored var onEngine: ((Engine) -> Void)?
+    /// True from the first time the engine turns until the trip is over.
+    @ObservationIgnored private(set) var tripRunning = false
+    @ObservationIgnored private var stopReported = false
+    @ObservationIgnored private var lastSave = Date()
     @ObservationIgnored let trips: TripStore
     @ObservationIgnored private let settings: Settings
     @ObservationIgnored private var elm: ELM327?
@@ -123,7 +129,7 @@ struct CarAlert: Identifiable, Equatable {
 
     private func stop(silent: Bool) {
         retry?.cancel(); poll?.cancel(); scan?.cancel()
-        finishTrip()
+        finishTrip(); endTrip()
         elm?.close(); elm = nil
         let t = transport; transport = nil
         t?.onDisconnect = nil; t?.disconnect()
@@ -176,10 +182,30 @@ struct CarAlert: Identifiable, Equatable {
 
     /// Old readings would hide the GPS speed. The spot is only a parking spot if the car had stopped.
     private func lostCar() {
-        let stopped = readings["speed"].map { $0 < 5 } ?? false
+        engineMayHaveStopped()
         readings = Readings()
-        if stopped { onEngineOff?() }
+        endTrip()
     }
+
+    /// Reported once per stop, as early as it shows: a minute later the phone may have left the car.
+    private func engineMayHaveStopped() {
+        guard tripRunning, !stopReported, (readings["speed"] ?? 99) < 5 else { return }
+        stopReported = true
+        onEngine?(.stopped)
+    }
+    private func endTrip() {
+        guard tripRunning else { return }
+        tripRunning = false; stopReported = false
+        onEngine?(.tripEnded)
+    }
+    private func engineTurning() {
+        guard !isDemo else { return }
+        if !tripRunning { tripRunning = true; stopReported = false; onEngine?(.started) }
+        else if stopReported { stopReported = false; onEngine?(.resumed) }
+    }
+
+    /// Saves the drive so far, so a crash can't lose it.
+    func checkpoint() { lastSave = Date(); if isLive { trips.checkpoint(drive.trip, demo: isDemo) } }
 
     private func dropped() {
         guard !userStopped else { return }
@@ -228,6 +254,8 @@ struct CarAlert: Identifiable, Equatable {
                 } catch { if e.closed { throw error } }
             }
             misses = got ? 0 : misses + 1
+            // Turning the key off silences the engine computer at once.
+            if misses == 1 { engineMayHaveStopped() }
             if misses > 3 { throw OBDError("The ignition looks off. I'll reconnect when the car is on.") }
             if !supported.contains(0x42), Date().timeIntervalSince(lastVolts) > 5 {
                 lastVolts = Date()
@@ -274,13 +302,16 @@ struct CarAlert: Identifiable, Equatable {
         if let u = volts, engineRunning, trip.duration > 60, u < 12.8 { show("Battery isn't charging", "\(u.formatted(.number.precision(.fractionLength(1)))) volts with the engine running.", "bolt.trianglebadge.exclamationmark.fill", true, key: "volts", every: 600) }
         if let f = fuelPercent, f < 14 { show("Fuel is getting low", rangeKm.map { "About \(Int($0)) km left." } ?? "", "fuelpump.fill", false, key: "fuel", every: 3600) }
 
+        if now.timeIntervalSince(lastSave) >= 60 { checkpoint() }
+
         if (readings["rpm"] ?? 0) < 300 {
+            engineMayHaveStopped()
             if engineOffSince == nil { engineOffSince = now }
-            if let s = engineOffSince, now.timeIntervalSince(s) > 60, trip.km > 0.2 {
-                finishTrip(); onEngineOff?()
-                drive = DriveAnalyzer(); trip = TripSummary(); lastLitres = 0; trips.begin()
+            if let s = engineOffSince, now.timeIntervalSince(s) > 60, trip.km > 0.2 || tripRunning {
+                finishTrip(); endTrip()
+                lastLitres = 0; trips.begin()
             }
-        } else { engineOffSince = nil }
+        } else { engineOffSince = nil; engineTurning() }
     }
 
     private func finishTrip() { trips.finish(drive.trip, demo: isDemo); drive = DriveAnalyzer(); trip = TripSummary() }
