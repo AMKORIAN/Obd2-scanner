@@ -28,7 +28,7 @@ enum Appearance: String, Codable, CaseIterable { case auto = "Automatic", day = 
 @MainActor @Observable final class Settings {
     var name = Store.load("name", "") { didSet { Store.save("name", name) } }
     var appearance = Store.load("appearance", Appearance.auto) { didSet { Store.save("appearance", appearance) } }
-    var wallpaper = Store.load("wallpaper", Wallpaper.coast) { didSet { Store.save("wallpaper", wallpaper) } }
+    var paint = Store.load("paint", Paint.silver) { didSet { Store.save("paint", paint) } }
     var speedLimit = Store.load("speedLimit", 110.0) { didSet { Store.save("speedLimit", speedLimit) } }
     var voiceGuidance = Store.load("voiceGuidance", true) { didSet { Store.save("voiceGuidance", voiceGuidance) } }
     var driveCoach = Store.load("driveCoach", false) { didSet { Store.save("driveCoach", driveCoach) } }

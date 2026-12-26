@@ -9,12 +9,13 @@ import SwiftUI
         let au = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "en-AU" }
         return au.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: "en-AU")
     }()
-    var muted = false
+    /// Set while the microphone is open: speaking then would cut the recording off.
+    var hold = false
 
     override init() { super.init(); synth.delegate = self }
 
     func say(_ s: String, always: Bool = false) {
-        guard always || !muted else { return }
+        guard always || !hold else { return }
         let a = AVAudioSession.sharedInstance()
         try? a.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         try? a.setActive(true)
@@ -22,10 +23,10 @@ import SwiftUI
         u.voice = voice
         synth.speak(u)
     }
-    func stop() { synth.stopSpeaking(at: .immediate) }
+    func stop() { if synth.isSpeaking { synth.stopSpeaking(at: .immediate) } }
 
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        Task { @MainActor in if !self.synth.isSpeaking { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) } }
+        Task { @MainActor in if !self.synth.isSpeaking, !self.hold { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) } }
     }
 }
 
@@ -37,7 +38,7 @@ struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String
     private(set) var artist = ""
     private(set) var album = ""
     private(set) var artwork: UIImage?
-    private(set) var tint = Color(red: 0.55, green: 0.32, blue: 0.24)
+    private(set) var tint = MusicService.plain
     private(set) var playing = false
     private(set) var duration = 0.0
     private(set) var allowed = MPMediaLibrary.authorizationStatus() == .authorized
@@ -55,10 +56,12 @@ struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String
     @ObservationIgnored private var demoSince = Date()
     private let demoTracks = [("Corrugations", "The Demo Car", "Unsealed Road", 214.0), ("Last Servo for 200 km", "The Demo Car", "Unsealed Road", 187.0), ("Roo Bar", "The Demo Car", "Unsealed Road", 243.0)]
 
+    private static let plain = Color(red: 0.30, green: 0.33, blue: 0.38)
+
     func start() { if allowed { hook() } }
 
     func request() async {
-        let s = await withCheckedContinuation { c in MPMediaLibrary.requestAuthorization { c.resume(returning: $0) } }
+        let s = await withCheckedContinuation { c in MPMediaLibrary.requestAuthorization { @Sendable in c.resume(returning: $0) } }
         allowed = s == .authorized; asked = true
         if allowed { demo = false; hook() }
     }
@@ -79,7 +82,7 @@ struct MusicList: Identifiable { let id: UInt64, title: String, subtitle: String
         playing = player.playbackState == .playing
         shuffle = player.shuffleMode == .songs || player.shuffleMode == .albums
         artwork = i?.artwork?.image(at: CGSize(width: 400, height: 400))
-        tint = artwork.flatMap(Self.averageColour) ?? Color(red: 0.55, green: 0.32, blue: 0.24)
+        tint = artwork.flatMap(Self.averageColour) ?? Self.plain
     }
 
     private func loadLibrary() async {

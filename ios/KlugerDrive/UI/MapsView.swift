@@ -6,7 +6,7 @@ struct CarPuck: View {
     var body: some View {
         ZStack {
             Circle().fill(.white).shadow(color: .black.opacity(0.35), radius: 5, y: 2)
-            Circle().fill(Color(hex: 0x2F8CFF)).padding(3)
+            Circle().fill(Color(hex: 0x3E6AE1)).padding(3)
             Image(systemName: "location.north.fill").font(.system(size: 19, weight: .bold)).foregroundStyle(.white).offset(y: -1)
         }.frame(width: 42, height: 42)
     }
@@ -35,9 +35,9 @@ struct DriveMap: View {
                 MapPolyline(r.polyline).stroke(.white.opacity(0.9), style: .init(lineWidth: 11, lineCap: .round, lineJoin: .round))
                 MapPolyline(r.polyline).stroke(c.route, style: .init(lineWidth: 7, lineCap: .round, lineJoin: .round))
             }
-            if let d = nav.destination { Marker(d.name, systemImage: "flag.fill", coordinate: d.coordinate).tint(c.needle) }
-            if nav.phase == .results { ForEach(Array(nav.results.enumerated()), id: \.offset) { i, m in Marker(m.name ?? "", monogram: Text("\(i + 1)"), coordinate: m.placemark.coordinate).tint(Color(hex: 0x1B7F6D)) } }
-            if let p = nav.parked, !nav.isDriving, (nav.distance(to: p) ?? 0) > 40 { Marker("Kluger", systemImage: "car.fill", coordinate: p.coordinate).tint(Color(hex: 0xDB6E15)) }
+            if let d = nav.destination { Marker(d.name, systemImage: "flag.fill", coordinate: d.coordinate).tint(c.bad) }
+            if nav.phase == .results { ForEach(Array(nav.results.enumerated()), id: \.offset) { i, m in Marker(m.name ?? "", monogram: Text("\(i + 1)"), coordinate: m.placemark.coordinate).tint(c.fill) } }
+            if let p = nav.parked, !nav.isDriving, (nav.distance(to: p) ?? 0) > 40 { Marker("Kluger", systemImage: "car.fill", coordinate: p.coordinate).tint(Color(hex: 0x2B2E33)) }
             if !following, let l = app.location.location { Annotation("", coordinate: l.coordinate) { CarPuck().scaleEffect(0.8) } }
         }
         .mapStyle(satellite ? .hybrid(elevation: .realistic, showsTraffic: true) : .standard(elevation: .realistic, emphasis: nav.isDriving ? .muted : .automatic, showsTraffic: true))
@@ -108,7 +108,7 @@ struct MapsView: View {
                 if nav.isDriving || nav.phase == .arrived { driving(g.size, side) } else {
                     VStack(spacing: 0) {
                         if tall { Spacer(minLength: 0) }
-                        panel.frame(maxWidth: tall ? .infinity : side, maxHeight: tall ? g.size.height * (typing ? 0.95 : 0.44) : .infinity, alignment: .top).panel(24).padding(10)
+                        panel.frame(maxWidth: tall ? .infinity : side, maxHeight: tall ? g.size.height * (typing ? 0.95 : 0.44) : .infinity, alignment: .top).panel(18).padding(10)
                     }
                 }
                 controls.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: tall ? .topTrailing : .trailing).padding(.trailing, 12).padding(.top, tall ? (nav.isDriving ? 130 : 12) : 0)
@@ -126,7 +126,7 @@ struct MapsView: View {
         }.panel(16)
     }
     private func mapButton(_ s: String, _ label: String, _ on: Bool, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Image(systemName: s).font(.system(size: 18, weight: .semibold)).foregroundStyle(on ? c.route : c.ink).frame(width: 48, height: 48) }.buttonStyle(Press()).accessibilityLabel(label)
+        Button(action: run) { Image(systemName: s).font(.system(size: 18, weight: .regular)).foregroundStyle(on ? c.accent : c.ink).frame(width: 48, height: 48) }.buttonStyle(Press()).accessibilityLabel(label)
     }
 
     // MARK: Finding a place
@@ -151,8 +151,11 @@ struct MapsView: View {
                 }
                 if nav.busy { ProgressView() }
                 if !nav.query.isEmpty { Button { nav.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(c.dim).frame(width: 34, height: 44) }.accessibilityLabel("Clear") }
-                else { Button { app.voice.toggle() } label: { Image(systemName: "mic.fill").foregroundStyle(c.amber).frame(width: 34, height: 44) }.accessibilityLabel("Search by voice") }
-            }.font(.system(size: 18)).padding(.horizontal, 13).background(c.raised, in: .rect(cornerRadius: 15, style: .continuous)).padding(10)
+                else { Button { app.voice.toggle() } label: { Image(systemName: "mic").foregroundStyle(c.ink).frame(width: 34, height: 44) }.accessibilityLabel("Search by voice") }
+            }.font(.system(size: 18)).padding(.horizontal, 13).background(c.raised, in: .rect(cornerRadius: 12, style: .continuous)).padding(10)
+            if [.denied, .restricted].contains(app.location.authorization) {
+                Button { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } } label: { Text("Location is off, so the map can't follow you. Tap to turn it on in Settings.").font(.system(size: 14)).foregroundStyle(c.warn).multilineTextAlignment(.leading).padding(.horizontal, 14).padding(.bottom, 8).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(Press())
+            }
             if let e = nav.error { Text(e).font(.system(size: 14)).foregroundStyle(c.bad).padding(.horizontal, 14).padding(.bottom, 6).frame(maxWidth: .infinity, alignment: .leading) }
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -163,12 +166,12 @@ struct MapsView: View {
                     } else {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
-                                quick("fuelpump.fill", "Petrol", "petrol station"); quick("parkingsign", "Parking", "parking"); quick("cup.and.saucer.fill", "Coffee", "coffee")
-                                quick("fork.knife", "Food", "restaurant"); quick("cart.fill", "Shops", "supermarket"); quick("wrench.and.screwdriver.fill", "Mechanic", "car mechanic")
+                                quick("fuelpump", "Petrol", "petrol station"); quick("parkingsign", "Parking", "parking"); quick("cup.and.saucer", "Coffee", "coffee")
+                                quick("fork.knife", "Food", "restaurant"); quick("cart", "Shops", "supermarket"); quick("wrench.and.screwdriver", "Mechanic", "car mechanic")
                             }.padding(.horizontal, 10).padding(.bottom, 6)
                         }
-                        if let h = app.settings.home { PlaceRow(symbol: "house.fill", title: "Home", detail: app.homeTime.map(Navigator.short) ?? h.subtitle) { Task { await nav.choose(h) } } }
-                        if let w = app.settings.work { PlaceRow(symbol: "briefcase.fill", title: "Work", detail: w.subtitle) { Task { await nav.choose(w) } } }
+                        if let h = app.settings.home { PlaceRow(symbol: "house", title: "Home", detail: app.homeTime.map(Navigator.short) ?? h.subtitle) { Task { await nav.choose(h) } } }
+                        if let w = app.settings.work { PlaceRow(symbol: "briefcase", title: "Work", detail: w.subtitle) { Task { await nav.choose(w) } } }
                         if let p = nav.parked, (nav.distance(to: p) ?? 0) > 60 { PlaceRow(symbol: "car.fill", title: "Walk to my Kluger", detail: p.subtitle) { nav.openInAppleMaps(p, walking: true) } }
                         ForEach(app.settings.saved) { p in PlaceRow(symbol: "star.fill", title: p.name, detail: p.subtitle) { Task { await nav.choose(p) } } }
                         ForEach(app.settings.recentPlaces.filter { !app.settings.saved.contains($0) }) { p in PlaceRow(symbol: "clock", title: p.name, detail: p.subtitle) { Task { await nav.choose(p) } } }
@@ -188,9 +191,9 @@ struct MapsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if nav.phase == .arrived {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("You've arrived", systemImage: "flag.checkered").font(.system(size: 24, weight: .semibold))
+                        Label("You've arrived", systemImage: "flag.checkered").font(.system(size: 24, weight: .medium))
                         Text(nav.destination?.name ?? "").font(.system(size: 17)).opacity(0.85)
-                    }.foregroundStyle(.white).padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Color(hex: 0x14604F), in: .rect(cornerRadius: 24, style: .continuous))
+                    }.foregroundStyle(c.ink).padding(18).frame(maxWidth: .infinity, alignment: .leading).panel()
                     PillButton("Done", filled: true) { nav.cancel() }
                 } else { TurnCard() }
                 Spacer(minLength: 0)
@@ -211,7 +214,7 @@ struct PlaceRow: View {
     var body: some View {
         Button(action: run) {
             HStack(spacing: 12) {
-                Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(c.amber).frame(width: 28)
+                Image(systemName: symbol).font(.system(size: 18, weight: .light)).foregroundStyle(c.ink).frame(width: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink).lineLimit(1)
                     if !detail.isEmpty { Text(detail).font(.system(size: 14)).foregroundStyle(c.dim).lineLimit(1) }
@@ -224,12 +227,13 @@ struct PlaceRow: View {
 
 struct TurnCard: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var c
     var small = false
     var body: some View {
         let nav = app.nav
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: small ? 10 : 15) {
-                Image(systemName: nav.turn?.symbol ?? "arrow.up").font(.system(size: small ? 26 : 40, weight: .bold)).frame(width: small ? 32 : 50)
+                Image(systemName: nav.turn?.symbol ?? "arrow.up").font(.system(size: small ? 25 : 40, weight: .medium)).frame(width: small ? 32 : 50)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(nav.rerouting ? "Finding a new way" : Maneuver.distance(nav.toTurn)).font(.dial(small ? 19 : 28)).contentTransition(.numericText())
                     Text(nav.turn?.text ?? "Follow the route").font(.system(size: small ? 14 : 17, weight: .medium)).lineLimit(small ? 1 : 2).opacity(0.92)
@@ -238,10 +242,10 @@ struct TurnCard: View {
             }.padding(small ? 11 : 16)
             if !small, let a = nav.after {
                 HStack(spacing: 8) { Text("Then"); Image(systemName: a.symbol).fontWeight(.bold); Text(a.text).lineLimit(1) }
-                    .font(.system(size: 14)).padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.22))
+                    .font(.system(size: 14)).padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(c.raised.opacity(0.7))
             }
         }
-        .foregroundStyle(.white).background(Color(hex: 0x14604F)).clipShape(.rect(cornerRadius: small ? 17 : 24, style: .continuous)).shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+        .foregroundStyle(c.ink).background(c.panel).clipShape(.rect(cornerRadius: small ? 12 : 18, style: .continuous)).shadow(color: .black.opacity(0.25), radius: 10, y: 4)
     }
 }
 
@@ -252,9 +256,9 @@ struct TripBar: View {
         let nav = app.nav
         HStack(spacing: 0) {
             stat(clockText(nav.arrival), "arrive"); stat(short(nav.remainingTime), "min"); stat(km, "km")
-            Button { nav.cancel() } label: { Image(systemName: "xmark").font(.system(size: 18, weight: .bold)).foregroundStyle(.white).frame(width: 52, height: 48).background(c.needle, in: .rect(cornerRadius: 15, style: .continuous)) }
+            Button { nav.cancel() } label: { Image(systemName: "xmark").font(.system(size: 18, weight: .bold)).foregroundStyle(c.ink).frame(width: 52, height: 48).background(c.raised, in: .rect(cornerRadius: 10, style: .continuous)) }
                 .buttonStyle(Press()).accessibilityLabel("End navigation")
-        }.padding(8).panel(22)
+        }.padding(8).panel(18)
     }
     private var km: String { app.nav.remaining >= 9950 ? "\(Int((app.nav.remaining / 1000).rounded()))" : String(format: "%.1f", app.nav.remaining / 1000) }
     private func short(_ t: TimeInterval) -> String { let m = max(1, Int((t / 60).rounded())); return m < 60 ? "\(m)" : "\(m / 60):\(String(format: "%02d", m % 60))" }
@@ -269,14 +273,14 @@ struct ResultList: View {
     var body: some View {
         let nav = app.nav
         VStack(spacing: 0) {
-            PanelHeader(title: nav.resultsTitle) { nav.cancel() }
+            PanelHeader(title: nav.resultsTitle) { nav.close() }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(nav.results.enumerated()), id: \.offset) { i, m in
                         let p = Navigator.place(m)
                         Button { Task { await nav.choose(p) } } label: {
                             HStack(spacing: 12) {
-                                Text("\(i + 1)").font(.dial(15)).foregroundStyle(.white).frame(width: 30, height: 30).background(Color(hex: 0x1B7F6D), in: .circle)
+                                Text("\(i + 1)").font(.dial(15)).foregroundStyle(.white).frame(width: 30, height: 30).background(c.fill, in: .circle)
                                 VStack(alignment: .leading, spacing: 1) { Text(p.name).font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink); Text(p.subtitle).font(.system(size: 14)).foregroundStyle(c.dim) }.lineLimit(1)
                                 Spacer(minLength: 0)
                                 if let d = nav.distance(to: p) { Text(Maneuver.distance(d)).font(.system(size: 14)).foregroundStyle(c.dim) }
@@ -294,7 +298,7 @@ struct PanelHeader: View {
     let title: String, close: () -> Void
     var body: some View {
         HStack {
-            Text(title).font(.system(size: 20, weight: .semibold)).foregroundStyle(c.ink).lineLimit(1)
+            Text(title).font(.system(size: 20, weight: .medium)).foregroundStyle(c.ink).lineLimit(1)
             Spacer()
             Button(action: close) { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(c.dim).frame(width: 36, height: 36).background(c.raised, in: .circle).frame(width: 46, height: 46) }.buttonStyle(Press()).accessibilityLabel("Close")
         }.padding(.leading, 16).padding(.trailing, 7).padding(.top, 5)
@@ -307,7 +311,7 @@ struct RouteChooser: View {
     var body: some View {
         let nav = app.nav
         VStack(spacing: 0) {
-            PanelHeader(title: nav.destination?.name ?? "") { nav.cancel() }
+            PanelHeader(title: nav.destination?.name ?? "") { nav.close() }
             if nav.busy { HStack(spacing: 10) { ProgressView(); Text("Finding routes").foregroundStyle(c.dim) }.font(.system(size: 16)).padding(24) }
             if let e = nav.error { Text(e).font(.system(size: 15)).foregroundStyle(c.bad).padding(16) }
             ScrollView {
@@ -322,7 +326,7 @@ struct RouteChooser: View {
                                 }
                                 Spacer()
                                 Image(systemName: i == nav.selected ? "checkmark.circle.fill" : "circle").font(.system(size: 22)).foregroundStyle(i == nav.selected ? c.route : c.dim)
-                            }.padding(12).background(i == nav.selected ? c.route.opacity(0.14) : c.raised, in: .rect(cornerRadius: 15, style: .continuous))
+                            }.padding(12).background(i == nav.selected ? c.route.opacity(0.14) : c.raised, in: .rect(cornerRadius: 12, style: .continuous))
                         }.buttonStyle(Press())
                     }
                     if let d = nav.destination {
@@ -340,7 +344,7 @@ struct RouteChooser: View {
             if nav.route != nil {
                 HStack(spacing: 8) {
                     PillButton("Preview", "play.fill") { nav.start(preview: true) }
-                    Button { nav.start() } label: { Text("Go").font(.system(size: 19, weight: .bold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 50).background(Color(hex: 0x178A5C), in: .capsule) }.buttonStyle(Press())
+                    Button { nav.start() } label: { ButtonFace(title: "Start", filled: true, wide: true) }.buttonStyle(Press())
                 }.padding(10)
             }
         }

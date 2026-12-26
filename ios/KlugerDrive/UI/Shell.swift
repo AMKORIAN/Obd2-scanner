@@ -11,7 +11,7 @@ struct Shell: View {
             // With the camera on the dock's side, the far edge is free to use.
             let islandLeft = !tall && UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.interfaceOrientation == .landscapeRight
             ZStack {
-                WallpaperView(wallpaper: app.settings.wallpaper, night: pal.night).animation(.easeInOut(duration: 0.8), value: app.settings.wallpaper)
+                pal.ground.ignoresSafeArea()
                 let layout = tall ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
                 layout {
                     if tall { content; Dock() } else { Dock(); content.padding(.trailing, islandLeft ? 8 : 0).ignoresSafeArea(edges: islandLeft ? .trailing : []) }
@@ -25,7 +25,7 @@ struct Shell: View {
         }
         .environment(\.palette, pal)
         .preferredColorScheme(pal.night ? .dark : .light)
-        .tint(pal.amber)
+        .tint(pal.fill)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .sheet(item: $app.draft) { MessageSheet(draft: $0).ignoresSafeArea() }
@@ -60,72 +60,64 @@ struct Dock: View {
     @Environment(\.palette) private var c
     @Environment(\.tall) private var tall
     var body: some View {
+        let home = app.screen == .dashboard
         let layout = tall ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
             TimelineView(.everyMinute) { t in
-                VStack(spacing: 2) {
-                    Text(clockText(t.date)).font(.system(size: 19, weight: .semibold)).monospacedDigit().foregroundStyle(c.ink)
-                    HStack(spacing: 4) {
-                        Image(systemName: app.obd.isLive ? "car.fill" : "car").foregroundStyle(app.obd.isLive ? c.good : c.dim)
-                        if let w = app.weather.forecast { Text("\(Int(w.temp.rounded()))°").foregroundStyle(c.dim) }
-                    }.font(.system(size: 12, weight: .semibold))
+                VStack(spacing: 1) {
+                    Text(clockText(t.date)).font(.system(size: 18, weight: .medium)).monospacedDigit().foregroundStyle(c.ink)
+                    if let w = app.weather.forecast { Text("\(Int(w.temp.rounded()))°").font(.system(size: 13)).foregroundStyle(c.dim) }
                 }
-            }.frame(width: 62)
-            Spacer(minLength: 4)
+            }.frame(width: 60)
+            Spacer(minLength: 2)
+            item(home ? "square.grid.2x2" : "house", home ? "All apps" : "Dashboard", on: app.screen == .grid) { app.open(home ? .grid : .dashboard) }
+            Spacer(minLength: 2)
             ForEach(app.recents) { s in
-                Button { app.open(s) } label: { AppIcon(screen: s, size: 46).overlay(alignment: tall ? .bottom : .leading) {
-                    if app.screen == s { Capsule().fill(c.amber).frame(width: tall ? 18 : 4, height: tall ? 4 : 18).offset(x: tall ? 0 : -9, y: tall ? 8 : 0) }
-                } }.buttonStyle(Press()).accessibilityLabel(s.name)
-                Spacer(minLength: 4)
+                item(s.symbol, s.name, on: app.screen == s) { app.open(s) }
+                Spacer(minLength: 2)
             }
-            dockButton("mic.fill", "Voice", on: app.voice.visible) { app.voice.toggle() }
-            Spacer(minLength: 4)
-            dockButton(app.screen == .dashboard ? "square.grid.2x2.fill" : "rectangle.split.2x1.fill", app.screen == .dashboard ? "All apps" : "Dashboard", on: false) { app.open(app.screen == .dashboard ? .grid : .dashboard) }
+            item("mic", "Voice", on: app.voice.visible) { app.voice.toggle() }
         }
         .padding(tall ? .horizontal : .vertical, 10)
-        .frame(width: tall ? nil : 74, height: tall ? 70 : nil)
+        .frame(width: tall ? nil : 70, height: tall ? 66 : nil)
         .frame(maxWidth: tall ? .infinity : nil, maxHeight: tall ? nil : .infinity)
-        .background { c.panel.ignoresSafeArea() }
+        .overlay(alignment: tall ? .top : .trailing) { Rectangle().fill(c.line).frame(width: tall ? nil : 1, height: tall ? 1 : nil).ignoresSafeArea() }
     }
-    private func dockButton(_ s: String, _ label: String, on: Bool, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Image(systemName: s).font(.system(size: 21, weight: .semibold)).foregroundStyle(on ? c.amber : c.ink).frame(width: 50, height: 46).background(c.raised, in: .rect(cornerRadius: 13, style: .continuous)) }
-            .buttonStyle(Press()).accessibilityLabel(label)
+    private func item(_ s: String, _ label: String, on: Bool, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: s).font(.system(size: 23, weight: on ? .medium : .light)).foregroundStyle(on ? c.ink : c.dim).frame(width: 54, height: 48)
+                .background { if on { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(c.raised) } }
+        }.buttonStyle(Press()).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
 struct AppIcon: View {
+    @Environment(\.palette) private var c
     let screen: Screen, size: CGFloat
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-            .fill(LinearGradient(colors: screen.colours.map(Color.init(hex:)), startPoint: .top, endPoint: .bottom))
-            .overlay {
-                if screen == .calendar {
-                    VStack(spacing: -size * 0.03) {
-                        Text(Date().formatted(.dateTime.weekday(.abbreviated)).uppercased()).font(.system(size: size * 0.17, weight: .bold)).foregroundStyle(Color(hex: 0xC2402B))
-                        Text(Date().formatted(.dateTime.day())).font(.system(size: size * 0.46, weight: .medium)).foregroundStyle(Color(hex: 0x1F262C))
-                    }
-                } else {
-                    Image(systemName: screen.symbol).font(.system(size: size * 0.46, weight: .semibold)).foregroundStyle(screen == .headup ? Color(hex: 0xFFB454) : .white)
-                }
-            }
-            .overlay { RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 1) }
+        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+            .fill(LinearGradient(colors: c.night ? [Color(hex: 0x2B2E33), Color(hex: 0x131416)] : [.white, Color(hex: 0xE4E6EA)], startPoint: .top, endPoint: .bottom))
+            .overlay { RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(LinearGradient(colors: [.white.opacity(c.night ? 0.22 : 1), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+            .overlay { Image(systemName: screen.symbol).font(.system(size: size * 0.40, weight: .light)).foregroundStyle(c.ink) }
             .frame(width: size, height: size)
+            .shadow(color: .black.opacity(c.night ? 0 : 0.10), radius: 8, y: 4)
     }
 }
 
 struct AppGrid: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var c
     @Environment(\.tall) private var tall
     var body: some View {
         GeometryReader { g in
             let cols = tall ? 3 : 5, rows = CGFloat((Screen.apps.count + cols - 1) / cols)
-            let icon = min(g.size.width / CGFloat(cols) * 0.60, (g.size.height / rows) * 0.56, 96)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: cols), spacing: 0) {
+            let icon = min(g.size.width / CGFloat(cols) * 0.62, (g.size.height / rows) * 0.56, 92)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: cols), spacing: 0) {
                 ForEach(Screen.apps) { s in
                     Button { app.open(s) } label: {
-                        VStack(spacing: 8) {
-                            AppIcon(screen: s, size: icon).shadow(color: .black.opacity(0.28), radius: 9, y: 4)
-                            Text(s.name).font(.system(size: 15, weight: .medium)).foregroundStyle(.white).shadow(color: .black.opacity(0.6), radius: 4)
+                        VStack(spacing: 10) {
+                            AppIcon(screen: s, size: icon)
+                            Text(s.name).font(.system(size: 15)).foregroundStyle(c.ink)
                         }.frame(maxWidth: .infinity).frame(height: g.size.height / rows)
                     }.buttonStyle(Press())
                 }
@@ -141,11 +133,11 @@ struct TurnPill: View {
         if let t = app.nav.turn {
             Button { app.open(.maps) } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: t.symbol).font(.system(size: 20, weight: .bold))
+                    Image(systemName: t.symbol).font(.system(size: 19, weight: .medium))
                     Text(Maneuver.distance(app.nav.toTurn)).font(.dial(17))
-                    Text(t.text).font(.system(size: 15)).lineLimit(1).opacity(0.85)
+                    Text(t.text).font(.system(size: 15)).lineLimit(1).opacity(0.9)
                 }.foregroundStyle(.white).padding(.horizontal, 18).frame(height: 44).frame(maxWidth: 420).fixedSize(horizontal: false, vertical: true)
-                    .background(Color(hex: 0x14604F), in: .capsule).shadow(color: .black.opacity(0.35), radius: 10, y: 3)
+                    .background(Color(hex: 0x3E6AE1), in: .rect(cornerRadius: 12, style: .continuous)).shadow(color: .black.opacity(0.35), radius: 10, y: 3)
             }.buttonStyle(Press()).padding(.horizontal, 16)
         }
     }
@@ -158,9 +150,9 @@ struct AlertBanner: View {
         ZStack {
             if let a = app.obd.alert {
                 HStack(spacing: 14) {
-                    Image(systemName: a.symbol).font(.system(size: 26, weight: .semibold)).foregroundStyle(a.critical ? c.bad : c.amber)
+                    Image(systemName: a.symbol).font(.system(size: 25, weight: .regular)).foregroundStyle(a.critical ? c.bad : c.ink)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(a.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(c.ink)
+                        Text(a.title).font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink)
                         if !a.detail.isEmpty { Text(a.detail).font(.system(size: 14)).foregroundStyle(c.dim) }
                     }
                     Spacer(minLength: 6)
@@ -168,7 +160,7 @@ struct AlertBanner: View {
                     Button { app.obd.alert = nil } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(c.dim).frame(width: 44, height: 44) }.accessibilityLabel("Dismiss")
                 }
                 .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8).frame(maxWidth: 520)
-                .background(c.night ? Color(hex: 0x1B232B) : .white, in: .rect(cornerRadius: 22, style: .continuous)).shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+                .background(c.night ? Color(hex: 0x202226) : .white, in: .rect(cornerRadius: 16, style: .continuous)).shadow(color: .black.opacity(0.35), radius: 16, y: 6)
                 .padding(10).transition(.move(edge: .top).combined(with: .opacity))
                 .task(id: a.id) { try? await Task.sleep(for: .seconds(a.critical ? 15 : 7)); if app.obd.alert?.id == a.id { app.obd.alert = nil } }
             }
@@ -188,45 +180,47 @@ struct VoiceOverlay: View {
                         HStack(spacing: 5) {
                             ForEach(0..<13, id: \.self) { i in
                                 let x = t.date.timeIntervalSinceReferenceDate * 5 + Double(i) * 0.7, edge = 1 - abs(Double(i) - 6) / 8
-                                Capsule().fill(c.amber).frame(width: 5, height: 6 + 46 * edge * (0.12 + app.voice.level) * (0.6 + 0.4 * sin(x)))
+                                Capsule().fill(c.accent).frame(width: 4, height: 6 + 46 * edge * (0.12 + app.voice.level) * (0.6 + 0.4 * sin(x)))
                             }
                         }.frame(height: 54)
                     }
                     switch app.voice.state {
                     case .listening:
-                        Text(app.voice.heard.isEmpty ? "Listening…" : app.voice.heard).font(.system(size: 23, weight: .semibold)).foregroundStyle(c.ink)
+                        Text(app.voice.heard.isEmpty ? "Listening…" : app.voice.heard).font(.system(size: 23, weight: .medium)).foregroundStyle(c.ink)
                         if app.voice.heard.isEmpty { Text("“Take me home”  ·  “Find petrol”  ·  “How's my car?”").font(.system(size: 15)).foregroundStyle(c.dim) }
                     case .answered(let s), .failed(let s): Text(s).font(.system(size: 20, weight: .medium)).foregroundStyle(c.ink)
-                    default: Text(app.voice.heard).font(.system(size: 23, weight: .semibold)).foregroundStyle(c.dim)
+                    default: Text(app.voice.heard).font(.system(size: 23, weight: .medium)).foregroundStyle(c.dim)
                     }
-                }.multilineTextAlignment(.center).padding(22).frame(maxWidth: 560).panel(28).padding(16).transition(.move(edge: .bottom).combined(with: .opacity))
+                }.multilineTextAlignment(.center).padding(22).frame(maxWidth: 560).panel(18).padding(16).transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).animation(.spring(duration: 0.35), value: app.voice.state)
     }
 }
 
-/// Start-up: the dials light and the needle sweeps, like the Kluger's own cluster at ignition.
+/// Start-up: the headlights come on in the dark, then the light comes up on the car.
 struct BootView: View {
     @Environment(AppModel.self) private var app
-    @State private var v = 0.0
+    @State private var lights = false
     @State private var lit = false
     var body: some View {
         ZStack {
-            Color(hex: 0x06090C).ignoresSafeArea()
-            VStack(spacing: 14) {
-                Dial(value: v, maximum: 7000, major: 1000, divisor: 1000, redline: Kluger.redline, readout: "V6", unit: "3.3 litre").frame(width: 230, height: 230)
-                Text(greeting).font(.system(size: 22, weight: .medium)).foregroundStyle(Color(hex: 0xF5F0E6))
-            }.opacity(lit ? 1 : 0)
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 6) {
+                ZStack {
+                    CarStage(paint: app.settings.paint, lights: false).brightness(lit ? 0 : -0.55).opacity(lit ? 1 : lights ? 0.55 : 0)
+                    CarStage(paint: app.settings.paint, lights: true).mask(alignment: .leading) { LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: UnitPoint(x: lit ? 1.6 : 0.24, y: 0.5)) }.opacity(lights ? 1 : 0)
+                }.frame(maxWidth: 520, maxHeight: 220).padding(.horizontal, 26)
+                Text(greeting).font(.system(size: 24, weight: .light)).foregroundStyle(.white).opacity(lit ? 1 : 0).offset(y: lit ? 0 : 8)
+            }
         }
         .environment(\.palette, Palette(night: true))
-        .onTapGesture { finish() }
+        .contentShape(.rect).onTapGesture { finish() }
         .task {
-            withAnimation(.easeOut(duration: 0.45)) { lit = true }
-            try? await Task.sleep(for: .seconds(0.4))
-            withAnimation(.easeInOut(duration: 0.7)) { v = 7000 }
-            try? await Task.sleep(for: .seconds(0.8))
-            withAnimation(.easeInOut(duration: 0.7)) { v = 0 }
-            try? await Task.sleep(for: .seconds(0.8))
+            try? await Task.sleep(for: .seconds(0.25))
+            withAnimation(.easeOut(duration: 0.18)) { lights = true }
+            try? await Task.sleep(for: .seconds(0.7))
+            withAnimation(.easeInOut(duration: 0.9)) { lit = true }
+            try? await Task.sleep(for: .seconds(1.5))
             finish()
         }
     }

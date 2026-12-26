@@ -37,7 +37,9 @@ struct FoundAdapter: Identifiable { let id: UUID, name: String, rssi: Int, likel
         if central == nil { central = CBCentralManager(delegate: self, queue: .main) }
         switch central!.state {
         case .poweredOn: return
-        case .unknown, .resetting: try await withCheckedThrowingContinuation { powerWaiter = $0 }
+        case .unknown, .resetting:
+            powerWaiter?.resume(throwing: CancellationError())
+            try await withCheckedThrowingContinuation { powerWaiter = $0 }
         default: throw Self.stateError(central!.state)
         }
     }
@@ -65,10 +67,17 @@ struct FoundAdapter: Identifiable { let id: UUID, name: String, rssi: Int, likel
             throw OBDError("That adapter isn't in range.")
         }
         stopScan()
+        finish(CancellationError())
         peripheral = p
         p.delegate = self
         ready = false
         attempt += 1
+        // A link that is still closing would report its goodbye to this attempt, so let it finish first.
+        if p.state != .disconnected {
+            central?.cancelPeripheralConnection(p)
+            for _ in 0..<30 where p.state != .disconnected { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        try Task.checkCancellation()
         let n = attempt
         onLog?("Connecting to \(p.name ?? "adapter")")
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -92,7 +101,9 @@ struct FoundAdapter: Identifiable { let id: UUID, name: String, rssi: Int, likel
 
     func disconnect() {
         stopScan()
+        ready = false
         if let p = peripheral { central?.cancelPeripheralConnection(p) }
+        finish(CancellationError())
     }
 
     func write(_ text: String) throws {
@@ -131,6 +142,7 @@ struct FoundAdapter: Identifiable { let id: UUID, name: String, rssi: Int, likel
         finish(error ?? OBDError("Couldn't connect to the adapter."))
     }
     func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        guard p.identifier == peripheral?.identifier else { return }
         onLog?("Disconnected\(error.map { ": " + $0.localizedDescription } ?? "")")
         finish(error ?? OBDError("The adapter hung up."))
         if ready { ready = false; onDisconnect?() }

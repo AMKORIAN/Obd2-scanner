@@ -130,7 +130,7 @@ struct DriveAnalyzer {
     var speedLimit = 110.0
     private var speeds: [(t: Double, v: Double)] = [], throttles: [(t: Double, v: Double)] = []
     private var last: [DriveEventType: Double] = [:]
-    private var lastT = 0.0
+    private var lastT = 0.0, started = false
     private var overRevSince: Double?, speedingSince: Double?, luggingSince: Double?, idleSince: Double?
     private var idleFlagged = false
     private var launch: Double?
@@ -148,8 +148,10 @@ struct DriveAnalyzer {
         var out: [Output] = []
         let dt = lastT > 0 ? min(5, t - lastT) : 0
         lastT = t
-        trip.end = Date(timeIntervalSince1970: t)
         guard rpm >= 300 else { idleSince = nil; return [] }
+        // The trip starts with the engine, not when the adapter linked.
+        if !started { started = true; trip.start = Date(timeIntervalSince1970: t) }
+        trip.end = Date(timeIntervalSince1970: t)
         let load = v["load"] ?? 0
 
         trip.km += speed * dt / 3600

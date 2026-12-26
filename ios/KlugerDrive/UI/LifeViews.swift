@@ -36,23 +36,23 @@ struct MusicView: View {
                 Artwork(size: max(60, art)).shadow(color: .black.opacity(0.35), radius: 16, y: 7)
                 VStack(spacing: 12) {
                     VStack(spacing: 3) {
-                        Text(m.title ?? "Nothing playing").font(.system(size: 26, weight: .semibold)).foregroundStyle(c.ink).lineLimit(2)
+                        Text(m.title ?? "Nothing playing").font(.system(size: 26, weight: .medium)).foregroundStyle(c.ink).lineLimit(2)
                         Text(m.title == nil ? "Pick a playlist to start" : [m.artist, m.album].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 17)).foregroundStyle(c.dim).lineLimit(1)
                     }.multilineTextAlignment(.center)
                     TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                         VStack(spacing: 5) {
                             GeometryReader { b in
-                                ZStack(alignment: .leading) { Capsule().fill(c.raised); Capsule().fill(c.amber).frame(width: b.size.width * (m.duration > 0 ? min(1, m.elapsed / m.duration) : 0)) }.frame(height: 7).frame(maxHeight: .infinity)
+                                ZStack(alignment: .leading) { Capsule().fill(c.raised); Capsule().fill(c.ink).frame(width: b.size.width * (m.duration > 0 ? min(1, m.elapsed / m.duration) : 0)) }.frame(height: 4).frame(maxHeight: .infinity)
                                     .contentShape(.rect).gesture(DragGesture(minimumDistance: 0).onEnded { m.seek(max(0, min(1, $0.location.x / b.size.width)) * m.duration) })
                             }.frame(height: 26)
                             HStack { Text(clock(m.elapsed)); Spacer(); Text(clock(m.duration)) }.font(.system(size: 14)).monospacedDigit().foregroundStyle(c.dim)
                         }
                     }
                     Transport(large: true)
-                    PillButton(m.shuffle ? "Shuffle on" : "Shuffle", "shuffle", tint: m.shuffle ? c.amber : nil) { m.toggleShuffle() }
+                    PillButton(m.shuffle ? "Shuffle on" : "Shuffle", "shuffle", tint: m.shuffle ? c.accent : nil) { m.toggleShuffle() }
                 }.frame(maxWidth: .infinity)
             }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.background { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(LinearGradient(colors: [m.tint.opacity(c.night ? 0.45 : 0.28), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)) }
+        }.background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(LinearGradient(colors: [m.tint.opacity(c.night ? 0.45 : 0.28), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)) }
     }
     private func clock(_ s: Double) -> String { let i = Int(max(0, s)); return "\(i / 60):\(String(format: "%02d", i % 60))" }
 
@@ -105,7 +105,7 @@ struct PhoneView: View {
         ContactPicker(search: $search) { p in
             if let n = p.numbers.first {
                 let fav = FavouriteContact(name: p.name, number: n), on = app.settings.favourites.contains(fav)
-                Button { if on { app.settings.favourites.removeAll { $0 == fav } } else { app.settings.favourites.append(fav) } } label: { Image(systemName: on ? "star.fill" : "star").font(.system(size: 19)).foregroundStyle(on ? c.amber : c.dim).frame(width: 48, height: 48) }.buttonStyle(Press()).accessibilityLabel(on ? "Remove from favourites" : "Add to favourites")
+                Button { if on { app.settings.favourites.removeAll { $0 == fav } } else { app.settings.favourites.append(fav) } } label: { Image(systemName: on ? "star.fill" : "star").font(.system(size: 19)).foregroundStyle(on ? c.accent : c.dim).frame(width: 48, height: 48) }.buttonStyle(Press()).accessibilityLabel(on ? "Remove from favourites" : "Add to favourites")
             }
         } choose: { p in if let n = p.numbers.first { Phone.call(n) } }
     }
@@ -121,7 +121,7 @@ struct PhoneView: View {
                 }
             }.frame(maxWidth: .infinity)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 3), spacing: 9) {
-                ForEach(keys, id: \.self) { k in Button { number += k } label: { Text(k).font(.dial(25, .medium)).foregroundStyle(c.ink).frame(maxWidth: .infinity, minHeight: 54).background(c.raised, in: .rect(cornerRadius: 15, style: .continuous)) }.buttonStyle(Press()) }
+                ForEach(keys, id: \.self) { k in Button { number += k } label: { Text(k).font(.dial(25, .medium)).foregroundStyle(c.ink).frame(maxWidth: .infinity, minHeight: 54).background(c.raised, in: .rect(cornerRadius: 12, style: .continuous)) }.buttonStyle(Press()) }
             }.frame(maxWidth: 340)
         }.padding(18)
     }
@@ -130,8 +130,8 @@ struct PhoneView: View {
 struct Avatar: View {
     let name: String, size: CGFloat
     var body: some View {
-        let set: [UInt32] = [0x35758A, 0x9A5B3C, 0x5E6FA8, 0x4F8060, 0x91557A], h = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
-        Text(name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()).font(.system(size: size * 0.36, weight: .semibold)).foregroundStyle(.white).frame(width: size, height: size).background(Color(hex: set[h % set.count]), in: .circle)
+        let set: [UInt32] = [0x4A4F57, 0x3C4654, 0x55504C, 0x44504C, 0x4E4958], h = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        Text(name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()).font(.system(size: size * 0.36, weight: .medium)).foregroundStyle(.white).frame(width: size, height: size).background(Color(hex: set[h % set.count]), in: .circle)
     }
 }
 
@@ -147,7 +147,7 @@ struct ContactPicker<Extra: View>: View {
         else if s.people.isEmpty { EmptyNote(symbol: "person.crop.circle.badge.questionmark", title: "No contacts to show", detail: s.status == .denied ? "Turn on Contacts for Kluger Drive in iPhone Settings." : "People with a phone number will appear here.") }
         else {
             VStack(spacing: 0) {
-                if !app.typingLocked { HStack { Image(systemName: "magnifyingglass").foregroundStyle(c.dim); TextField("Search", text: $search).autocorrectionDisabled() }.font(.system(size: 17)).padding(.horizontal, 13).frame(height: 46).background(c.raised, in: .rect(cornerRadius: 14, style: .continuous)).padding(10) }
+                if !app.typingLocked { HStack { Image(systemName: "magnifyingglass").foregroundStyle(c.dim); TextField("Search", text: $search).autocorrectionDisabled() }.font(.system(size: 17)).padding(.horizontal, 13).frame(height: 46).background(c.raised, in: .rect(cornerRadius: 12, style: .continuous)).padding(10) }
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(s.people.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { p in
@@ -170,29 +170,29 @@ struct MessagesView: View {
     @Environment(\.palette) private var c
     @Environment(\.tall) private var tall
     @State private var search = ""
-    @State private var body_ = ""
+    @State private var picked = 0
     private var ready: [String] { [app.etaMessage(), "Running about 10 minutes late, sorry.", "I'm driving. Can I call you?", "I'm here.", "Leaving now."] }
     var body: some View {
         let layout = tall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         layout {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("1. Pick a message").font(.system(size: 18, weight: .semibold)).foregroundStyle(c.ink).padding(.bottom, 2)
-                    ForEach(ready, id: \.self) { m in
-                        let on = body_ == m
-                        Button { body_ = m } label: {
+                    Text("1. Pick a message").font(.system(size: 18, weight: .medium)).foregroundStyle(c.ink).padding(.bottom, 2)
+                    ForEach(Array(ready.enumerated()), id: \.offset) { i, m in
+                        let on = picked == i
+                        Button { picked = i } label: {
                             HStack { Text(m).font(.system(size: 16)).foregroundStyle(on ? .white : c.ink).multilineTextAlignment(.leading); Spacer(minLength: 4); if on { Image(systemName: "checkmark").fontWeight(.bold).foregroundStyle(.white) } }
-                                .padding(.horizontal, 14).padding(.vertical, 12).background(on ? Color(hex: 0x2470C8) : c.raised, in: .rect(cornerRadius: 17, style: .continuous))
+                                .padding(.horizontal, 14).padding(.vertical, 12).background(on ? c.fill : c.raised, in: .rect(cornerRadius: 12, style: .continuous))
                         }.buttonStyle(Press())
                     }
-                    PillButton("Or say “Message Sam saying…”", "mic.fill") { app.voice.toggle() }.padding(.top, 2)
+                    PillButton("Or say “Message Sam saying…”", "mic") { app.voice.toggle() }.padding(.top, 2)
                 }.padding(14)
             }.panel()
             VStack(alignment: .leading, spacing: 0) {
-                Text("2. Pick who gets it").font(.system(size: 18, weight: .semibold)).foregroundStyle(c.ink).padding([.top, .horizontal], 14)
-                ContactPicker(search: $search) { _ in EmptyView() } choose: { p in if let n = p.numbers.first { app.draft = .init(number: n, name: p.name, body: body_) } }
+                Text("2. Pick who gets it").font(.system(size: 18, weight: .medium)).foregroundStyle(c.ink).padding([.top, .horizontal], 14)
+                ContactPicker(search: $search) { _ in EmptyView() } choose: { p in if let n = p.numbers.first { app.draft = .init(number: n, name: p.name, body: ready[picked]) } }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).panel()
-        }.padding(10).onAppear { if body_.isEmpty { body_ = app.etaMessage() } }
+        }.padding(10)
     }
 }
 
@@ -211,7 +211,7 @@ struct CalendarView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(days.keys.sorted(), id: \.self) { d in
-                            Text(Calendar.current.isDateInToday(d) ? "Today" : Calendar.current.isDateInTomorrow(d) ? "Tomorrow" : d.formatted(.dateTime.weekday(.wide).day().month())).font(.system(size: 18, weight: .semibold)).foregroundStyle(c.ink).padding(.top, 6)
+                            Text(Calendar.current.isDateInToday(d) ? "Today" : Calendar.current.isDateInTomorrow(d) ? "Tomorrow" : d.formatted(.dateTime.weekday(.wide).day().month())).font(.system(size: 18, weight: .medium)).foregroundStyle(c.ink).padding(.top, 6)
                             ForEach(days[d]!) { e in
                                 HStack(spacing: 13) {
                                     Capsule().fill(e.color).frame(width: 5)
@@ -220,7 +220,7 @@ struct CalendarView: View {
                                     if let l = e.location, !l.lowercased().hasPrefix("http") {
                                         PillButton("Go", "location.north.fill", filled: true) { Task { if let k = e.coordinate { await app.go(to: Place(name: l.components(separatedBy: ",").first ?? l, subtitle: l, latitude: k.latitude, longitude: k.longitude)) } else if let p = await app.nav.bestMatch(l) { await app.go(to: p) } } }
                                     }
-                                }.padding(12).background(c.raised, in: .rect(cornerRadius: 15, style: .continuous))
+                                }.padding(12).background(c.raised, in: .rect(cornerRadius: 12, style: .continuous))
                             }
                         }
                     }.padding(14)
@@ -242,19 +242,19 @@ struct WeatherView: View {
                 let layout = tall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
                 layout {
                     VStack(spacing: 4) {
-                        Text(f.place).font(.system(size: 19, weight: .semibold)).foregroundStyle(c.ink).lineLimit(1)
-                        Image(systemName: Forecast.symbol(f.code, day: f.isDay)).symbolRenderingMode(.multicolor).font(.system(size: 56)).frame(height: 76)
+                        Text(f.place).font(.system(size: 19, weight: .medium)).foregroundStyle(c.ink).lineLimit(1)
+                        Image(systemName: Forecast.symbol(f.code, day: f.isDay)).symbolRenderingMode(.hierarchical).foregroundStyle(c.ink).font(.system(size: 54, weight: .light)).frame(height: 76)
                         Text("\(Int(f.temp.rounded()))°").font(.dial(54)).foregroundStyle(c.ink)
                         Text(Forecast.text(f.code)).font(.system(size: 18, weight: .medium)).foregroundStyle(c.ink)
                         Text("Feels \(Int(f.feels.rounded()))° · Wind \(Int(f.wind)) km/h").font(.system(size: 14)).foregroundStyle(c.dim)
                     }.padding(16).frame(maxWidth: tall ? .infinity : 225, maxHeight: tall ? nil : .infinity).panel()
                     VStack(spacing: 0) {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 4) { ForEach(f.hours) { h in VStack(spacing: 7) { Text(h.date.formatted(.dateTime.hour())).font(.system(size: 14)).foregroundStyle(c.dim); Image(systemName: Forecast.symbol(h.code, day: h.day)).symbolRenderingMode(.multicolor).font(.system(size: 21)).frame(height: 25); Text("\(Int(h.temp.rounded()))°").font(.dial(16)).foregroundStyle(c.ink); Text(h.rain >= 15 ? "\(h.rain)%" : " ").font(.system(size: 13)).foregroundStyle(c.route) }.frame(width: 60) } }.padding(12)
+                            HStack(spacing: 4) { ForEach(f.hours) { h in VStack(spacing: 7) { Text(h.date.formatted(.dateTime.hour())).font(.system(size: 14)).foregroundStyle(c.dim); Image(systemName: Forecast.symbol(h.code, day: h.day)).symbolRenderingMode(.hierarchical).foregroundStyle(c.ink).font(.system(size: 21)).frame(height: 25); Text("\(Int(h.temp.rounded()))°").font(.dial(16)).foregroundStyle(c.ink); Text(h.rain >= 15 ? "\(h.rain)%" : " ").font(.system(size: 13)).foregroundStyle(c.accent) }.frame(width: 60) } }.padding(12)
                         }
                         Rectangle().fill(c.line).frame(height: 1)
                         ScrollView {
-                            VStack(spacing: 0) { ForEach(f.days) { d in HStack { Text(Calendar.current.isDateInToday(d.date) ? "Today" : d.date.formatted(.dateTime.weekday(.wide))).frame(width: 104, alignment: .leading); Image(systemName: Forecast.symbol(d.code, day: true)).symbolRenderingMode(.multicolor).frame(width: 34); Text(d.rain >= 15 ? "\(d.rain)%" : "").font(.system(size: 14)).foregroundStyle(c.route).frame(width: 46); Spacer(); Text("\(Int(d.low.rounded()))°").foregroundStyle(c.dim); Text("\(Int(d.high.rounded()))°").fontWeight(.semibold).frame(width: 42, alignment: .trailing) }.font(.system(size: 16)).foregroundStyle(c.ink).padding(.horizontal, 16).frame(height: 42) }; Text("Weather data by Open-Meteo.com").font(.system(size: 13)).foregroundStyle(c.dim).padding(10) }
+                            VStack(spacing: 0) { ForEach(f.days) { d in HStack { Text(Calendar.current.isDateInToday(d.date) ? "Today" : d.date.formatted(.dateTime.weekday(.wide))).frame(width: 104, alignment: .leading); Image(systemName: Forecast.symbol(d.code, day: true)).symbolRenderingMode(.hierarchical).frame(width: 34); Text(d.rain >= 15 ? "\(d.rain)%" : "").font(.system(size: 14)).foregroundStyle(c.accent).frame(width: 46); Spacer(); Text("\(Int(d.low.rounded()))°").foregroundStyle(c.dim); Text("\(Int(d.high.rounded()))°").fontWeight(.semibold).frame(width: 42, alignment: .trailing) }.font(.system(size: 16)).foregroundStyle(c.ink).padding(.horizontal, 16).frame(height: 42) }; Text("Weather data by Open-Meteo.com").font(.system(size: 13)).foregroundStyle(c.dim).padding(10) }
                         }
                     }.panel()
                 }
@@ -272,16 +272,16 @@ struct SettingsView: View {
         @Bindable var s = app.settings
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                section("Look") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 11) {
-                            ForEach(Wallpaper.allCases) { w in
-                                Button { s.wallpaper = w } label: {
-                                    VStack(spacing: 6) { WallpaperView(wallpaper: w, night: c.night).frame(width: 126, height: 74).clipShape(.rect(cornerRadius: 13, style: .continuous)).overlay { RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(s.wallpaper == w ? c.amber : c.line, lineWidth: s.wallpaper == w ? 3 : 1) }; Text(w.name).font(.system(size: 14)).foregroundStyle(c.ink) }
-                                }.buttonStyle(Press())
-                            }
+                section("Your car") {
+                    CarStage(paint: s.paint).frame(height: 120).padding(.vertical, 4).animation(.easeInOut(duration: 0.3), value: s.paint)
+                    HStack(spacing: 0) {
+                        ForEach(Paint.allCases) { p in
+                            Button { s.paint = p } label: {
+                                Circle().fill(LinearGradient(colors: p.swatch.map(Color.init(hex:)), startPoint: .top, endPoint: .bottom)).frame(width: 34, height: 34)
+                                    .overlay { Circle().strokeBorder(c.line, lineWidth: 1) }.padding(5).overlay { Circle().strokeBorder(s.paint == p ? c.ink : .clear, lineWidth: 2) }.frame(maxWidth: .infinity, minHeight: 48)
+                            }.buttonStyle(Press()).accessibilityLabel(p.name).accessibilityAddTraits(s.paint == p ? .isSelected : [])
                         }
-                    }
+                    }.frame(maxWidth: 420).frame(maxWidth: .infinity)
                     Picker("Day or night", selection: $s.appearance) { ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
                     HStack { Text("Your name"); Spacer(); TextField("For the greeting", text: $s.name).multilineTextAlignment(.trailing).frame(maxWidth: 220) }.frame(minHeight: 44)
                 }
@@ -302,7 +302,7 @@ struct SettingsView: View {
                         HStack {
                             if app.obd.isDemo { PillButton("Leave demo") { app.obd.disconnect(); app.music.endDemo() } } else { PillButton("Demo car", "play.fill") { app.obd.startDemo(); app.music.useDemo() } }
                             if app.obd.hasRememberedAdapter { PillButton("Forget adapter") { app.obd.forgetAdapter() } }
-                            ShareLink(item: app.obd.fullLog) { Label("Share connection log", systemImage: "square.and.arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(c.ink).padding(.horizontal, 16).frame(height: 46).background(c.raised, in: .capsule) }
+                            ShareLink(item: app.obd.fullLog) { ButtonFace(title: "Share connection log", symbol: "square.and.arrow.up") }
                         }
                     }
                 }
@@ -310,6 +310,6 @@ struct SettingsView: View {
             }.font(.system(size: 17)).foregroundStyle(c.ink).padding(16)
         }.scrollDismissesKeyboard(.immediately).panel().padding(10)
     }
-    private func section<V: View>(_ t: String, @ViewBuilder _ v: () -> V) -> some View { VStack(alignment: .leading, spacing: 8) { Text(t).font(.system(size: 20, weight: .semibold)); v() }.padding(.bottom, 6) }
+    private func section<V: View>(_ t: String, @ViewBuilder _ v: () -> V) -> some View { VStack(alignment: .leading, spacing: 8) { Text(t).font(.system(size: 20, weight: .medium)); v() }.padding(.bottom, 6) }
     private func row(_ a: String, _ b: String) -> some View { HStack { Text(a); Spacer(); Text(b).foregroundStyle(c.dim).lineLimit(1) }.frame(minHeight: 40) }
 }

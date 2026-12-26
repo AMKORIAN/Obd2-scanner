@@ -41,6 +41,10 @@ import SwiftUI
     @ObservationIgnored private var lastRefresh = Date()
     @ObservationIgnored private var pace = 0.0
     @ObservationIgnored private var sim: Task<Void, Never>?
+    @ObservationIgnored private var lastReroute = Date.distantPast
+    @ObservationIgnored private var searchID = 0
+    /// The trip under way when another place was looked up, so closing the search carries on with it.
+    private(set) var paused: (place: Place, route: MKRoute)?
 
     init(location: LocationService, settings: Settings) {
         self.location = location; self.settings = settings
@@ -76,16 +80,20 @@ import SwiftUI
 
     private func run(_ r: MKLocalSearch.Request, _ title: String) async {
         busy = true; error = nil
-        defer { busy = false }
+        searchID += 1
+        let id = searchID
+        defer { if id == searchID { busy = false } }
         do {
             var items = try await MKLocalSearch(request: r).start().mapItems
+            guard id == searchID else { return }
             if let me = location.location { items.sort { me.distance(from: $0.placemark.location ?? me) < me.distance(from: $1.placemark.location ?? me) } }
             query = ""
             if items.count == 1, let only = items.first { await choose(Self.place(only)); return }
-            results = Array(items.prefix(12)); resultsTitle = title
-            phase = items.isEmpty ? .idle : .results
-            if items.isEmpty { error = "Nothing found for \(title)." }
-        } catch { self.error = "Couldn't search. Check your mobile signal." }
+            if items.isEmpty { error = "Nothing found for \(title)."; return }
+            pauseTrip()
+            results = Array(items.prefix(12)); resultsTitle = title; destination = nil; routes = []
+            phase = .results
+        } catch { if id == searchID { self.error = "Couldn't search. Check your mobile signal." } }
     }
 
     /// Finds the single best match, for voice requests.
@@ -107,14 +115,19 @@ import SwiftUI
     // MARK: Routes
 
     func choose(_ p: Place) async {
+        pauseTrip()
+        searchID += 1
+        let id = searchID
         destination = p; routes = []; selected = 0; phase = .choosing; error = nil
         busy = true
-        defer { busy = false }
+        defer { if id == searchID { busy = false } }
+        guard location.location != nil else { error = "Waiting for your location. Check that Location is allowed for Kluger Drive in iPhone Settings, then try again."; return }
         do {
             let found = try await directions(to: p)
-            guard destination == p else { return }
+            guard id == searchID, phase == .choosing else { return }
             routes = found
-        } catch { self.error = "Apple Maps couldn't find a driving route there." }
+            if found.isEmpty { error = "Apple Maps couldn't find a driving route there." }
+        } catch { if id == searchID { self.error = "Apple Maps couldn't find a driving route there." } }
     }
 
     private func directions(to p: Place, alternatives: Bool = true) async throws -> [MKRoute] {
@@ -141,9 +154,31 @@ import SwiftUI
 
     func select(_ i: Int) { selected = i }
 
-    func cancel() {
+    private func stopPreview() {
         sim?.cancel(); sim = nil
         if previewDrive { previewDrive = false; previewSpeed = nil; location.simulate(nil) }
+    }
+
+    private func pauseTrip() {
+        guard phase == .driving, let d = destination, let r = route else { return }
+        paused = previewDrive ? nil : (d, r)
+        stopPreview()
+    }
+
+    /// Closes a search or route choice. If a trip was under way, it carries on.
+    func close() {
+        guard let p = paused, phase == .results || phase == .choosing else { cancel(); return }
+        searchID += 1; busy = false; error = nil; results = []; query = ""
+        paused = nil
+        destination = p.place; routes = [p.route]; selected = 0
+        begin(p.route)
+        phase = .driving
+        if let l = location.location { update(l) }
+    }
+
+    func cancel() {
+        stopPreview()
+        searchID += 1; busy = false; paused = nil
         phase = .idle; routes = []; results = []; destination = nil; turn = nil; after = nil; snapped = nil; snappedBearing = nil
         rerouting = false; query = ""; error = nil
         location.setBackground(false)
@@ -154,6 +189,7 @@ import SwiftUI
     func start(preview: Bool = false) {
         guard let r = route, let d = destination else { return }
         settings.remember(d)
+        paused = nil
         begin(r)
         previewDrive = preview
         phase = .driving
@@ -186,7 +222,10 @@ import SwiftUI
         if fix.offset > 50 {
             snapped = nil; snappedBearing = nil
             offCount += 1
-            if offCount >= 4, !rerouting { Task { await reroute() } }
+            // Car parks are often well off the mapped road, so being close to the door counts as there.
+            if let d = destination, (distance(to: d) ?? .infinity) < 60 { arrive(); return }
+            // Only while moving, and not too often: Apple limits how many routes an app may ask for.
+            if offCount >= 4, !rerouting, l.speed > 2, Date().timeIntervalSince(lastReroute) > 10 { lastReroute = Date(); Task { await reroute() } }
             return
         }
         offCount = 0
@@ -201,15 +240,20 @@ import SwiftUI
         toTurn = max(0, turns[i].end - fix.along)
         announce(i, speed: max(0, l.speed))
 
-        if remaining < 35 {
-            speak?("You have arrived at \(destination?.name ?? "your destination").")
-            sim?.cancel(); location.setBackground(false)
-            phase = .arrived
-            return
-        }
+        if remaining < 35 { arrive(); return }
         if Date().timeIntervalSince(lastRefresh) > 120, !previewDrive, let d = destination {
             lastRefresh = Date()
             Task { if let t = await travelTime(to: d), phase == .driving, remaining > 0 { pace = t / remaining; remainingTime = t } }
+        }
+    }
+
+    private func arrive() {
+        speak?("You have arrived at \(destination?.name ?? "your destination").")
+        stopPreview(); location.setBackground(false)
+        phase = .arrived
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            if let self, self.phase == .arrived { self.cancel() }
         }
     }
 
@@ -272,7 +316,8 @@ import SwiftUI
 
     static func minutes(_ t: TimeInterval) -> String {
         let m = max(1, Int((t / 60).rounded()))
-        return m < 60 ? "\(m) minute\(m == 1 ? "" : "s")" : "\(m / 60) hour\(m / 60 == 1 ? "" : "s") \(m % 60) minutes"
+        let rest = m % 60, r = "\(rest) minute\(rest == 1 ? "" : "s")"
+        return m < 60 ? r : "\(m / 60) hour\(m / 60 == 1 ? "" : "s")" + (rest == 0 ? "" : " " + r)
     }
     static func short(_ t: TimeInterval) -> String {
         let m = max(1, Int((t / 60).rounded()))

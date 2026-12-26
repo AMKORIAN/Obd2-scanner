@@ -11,12 +11,12 @@ struct TabPills<T: Hashable>: View {
             HStack(spacing: 2) {
                 ForEach(items, id: \.0) { v, t in
                     Button { withAnimation(.spring(duration: 0.3)) { selection = v } } label: {
-                        Text(t).font(.system(size: 16, weight: .semibold)).foregroundStyle(selection == v ? c.ink : c.dim).padding(.horizontal, 16).frame(height: 40)
-                            .background { if selection == v { Capsule().fill(c.raised).matchedGeometryEffect(id: "on", in: ns) } }
+                        Text(t).font(.system(size: 17, weight: selection == v ? .medium : .regular)).foregroundStyle(selection == v ? c.ink : c.dim).padding(.horizontal, 14).frame(height: 44)
+                            .overlay(alignment: .bottom) { if selection == v { Capsule().fill(c.ink).frame(height: 2).padding(.horizontal, 14).matchedGeometryEffect(id: "on", in: ns) } }
                     }.buttonStyle(Press()).accessibilityAddTraits(selection == v ? .isSelected : [])
                 }
-            }.padding(4)
-        }.scrollBounceBehavior(.basedOnSize, axes: .horizontal).panel(24).fixedSize(horizontal: false, vertical: true)
+            }
+        }.scrollBounceBehavior(.basedOnSize, axes: .horizontal).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -44,19 +44,20 @@ struct ConnectView: View {
         ScrollView {
             VStack(spacing: 12) {
                 switch o.state {
-                case .connecting(let s): ProgressView().controlSize(.large).padding(.top, 8); Text(s).font(.system(size: 20, weight: .semibold)); Text("The first link can take about 10 seconds.").font(.system(size: 15)).foregroundStyle(c.dim); PillButton("Cancel") { o.disconnect() }
+                case .connecting(let s): ProgressView().controlSize(.large).padding(.top, 8); Text(s).font(.system(size: 20, weight: .medium)); Text("The first link can take about 10 seconds.").font(.system(size: 15)).foregroundStyle(c.dim); PillButton("Cancel") { o.disconnect() }
                 case .scanning:
-                    HStack(spacing: 10) { ProgressView(); Text(o.found.isEmpty ? "Looking for your adapter" : "Pick your adapter").font(.system(size: 20, weight: .semibold)) }
+                    HStack(spacing: 10) { ProgressView(); Text(o.found.isEmpty ? "Looking for your adapter" : "Pick your adapter").font(.system(size: 20, weight: .medium)) }
                     Text("The Vgate usually shows up as IOS-Vlink.").font(.system(size: 15)).foregroundStyle(c.dim)
                     ForEach(o.found.prefix(8)) { a in
-                        Button { o.pick(a) } label: { HStack { Image(systemName: a.likely ? "car.fill" : "dot.radiowaves.left.and.right").foregroundStyle(a.likely ? c.amber : c.dim); Text(a.name).font(.system(size: 17, weight: .medium)); Spacer(); if a.likely { Text("OBD adapter").font(.system(size: 14)).foregroundStyle(c.dim) } }.padding(.horizontal, 15).frame(height: 52).background(c.raised, in: .rect(cornerRadius: 14, style: .continuous)) }.buttonStyle(Press())
+                        Button { o.pick(a) } label: { HStack { Image(systemName: a.likely ? "car.fill" : "dot.radiowaves.left.and.right").foregroundStyle(a.likely ? c.accent : c.dim); Text(a.name).font(.system(size: 17, weight: .medium)); Spacer(); if a.likely { Text("OBD adapter").font(.system(size: 14)).foregroundStyle(c.dim) } }.padding(.horizontal, 15).frame(height: 52).background(c.raised, in: .rect(cornerRadius: 12, style: .continuous)) }.buttonStyle(Press())
                     }
                     PillButton("Cancel") { o.disconnect() }
                 default:
-                    Image(systemName: "car.side.fill").font(.system(size: 42)).foregroundStyle(c.amber)
-                    Text(o.state == .off ? "Connect to your Kluger" : "Waiting for the car").font(.system(size: 22, weight: .semibold))
+                    CarStage(paint: app.settings.paint).frame(height: 112)
+                    Text(o.state == .off ? "Connect to your Kluger" : "Waiting for the car").font(.system(size: 22, weight: .medium))
                     Text(o.state == .off ? "Plug the adapter in under the steering wheel and turn the ignition on. Don't pair it in iPhone Settings." : o.statusText).font(.system(size: 16)).foregroundStyle(c.dim).multilineTextAlignment(.center).frame(maxWidth: 440)
-                    HStack(spacing: 10) { PillButton(o.hasRememberedAdapter ? "Try again" : "Connect", "bolt.horizontal.fill", filled: true) { o.connect() }; PillButton("Try the demo car", "play.fill") { o.startDemo(); app.music.useDemo() } }.padding(.top, 4)
+                    HStack(spacing: 10) { PillButton(o.hasRememberedAdapter ? "Try again" : "Connect", nil, filled: true) { o.connect() }; PillButton("Try the demo car", "play") { o.startDemo(); app.music.useDemo() } }.padding(.top, 4)
+                    if o.hasRememberedAdapter { Button("Choose a different adapter") { o.chooseAnother() }.font(.system(size: 15)).foregroundStyle(c.dim).frame(minHeight: 44) }
                 }
             }.foregroundStyle(c.ink).padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity)
         }.scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center).panel()
@@ -72,7 +73,7 @@ struct GaugesTab: View {
         let layout = tall ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
             Dial(value: rpm, maximum: 7000, major: 1000, divisor: 1000, redline: Kluger.redline, readout: rpm.map { (Int($0 / 10) * 10).formatted() } ?? "–", unit: "rpm")
-            Dial(value: o.value("speed"), maximum: 200, major: 40, minor: 4, readout: o.value("speed").map { "\(Int($0))" } ?? "–", unit: "km/h")
+            Dial(value: o.value("speed"), maximum: 200, major: 40, readout: o.value("speed").map { "\(Int($0))" } ?? "–", unit: "km/h")
             VStack(spacing: tall ? 11 : 0) {
                 let cool = o.value("coolant")
                 LevelBar(title: "Coolant", symbol: "thermometer.medium", text: cool.map { "\(Int($0)) °C" } ?? "–", fraction: cool.map { ($0 - 30) / 90 }, tint: (cool ?? 0) >= 105 ? c.bad : nil); gap
@@ -114,7 +115,7 @@ struct HealthTab: View {
                         HStack(alignment: .top, spacing: 11) {
                             Image(systemName: [HealthFinding.Level.critical: "exclamationmark.octagon.fill", .warning: "exclamationmark.triangle.fill", .info: "info.circle", .ok: "checkmark.circle.fill"][f.level]!).foregroundStyle(c.level(f.level)).font(.system(size: 17)).frame(width: 22)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(f.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(c.ink)
+                                Text(f.title).font(.system(size: 16, weight: .medium)).foregroundStyle(c.ink)
                                 if !f.detail.isEmpty { Text(f.detail).foregroundStyle(c.dim) }
                                 if !f.advice.isEmpty { Text(f.advice).foregroundStyle(c.ink.opacity(0.85)) }
                             }.font(.system(size: 14))
@@ -135,7 +136,7 @@ struct CodesTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 9) {
-                    Text(f.stored.isEmpty && f.pending.isEmpty ? "No trouble codes" : "\(f.stored.count) stored, \(f.pending.count) pending").font(.system(size: 20, weight: .semibold)).foregroundStyle(c.ink)
+                    Text(f.scannedAt == nil ? (o.isScanningCodes ? "Reading codes" : "Not read yet") : f.stored.isEmpty && f.pending.isEmpty ? "No trouble codes" : "\(f.stored.count) stored, \(f.pending.count) pending").font(.system(size: 20, weight: .medium)).foregroundStyle(c.ink)
                     Spacer()
                     if o.isScanningCodes { ProgressView() }
                     PillButton("Scan", "arrow.clockwise") { Task { await o.scanCodes() } }
@@ -145,7 +146,7 @@ struct CodesTab: View {
                 ForEach(f.stored, id: \.self) { CodeRow(code: DTCDatabase.describe($0), kind: "Stored", permanent: f.permanent.contains($0)) }
                 ForEach(f.pending.filter { !f.stored.contains($0) }, id: \.self) { CodeRow(code: DTCDatabase.describe($0), kind: "Pending", permanent: false) }
                 if let m = f.monitors {
-                    Text("Self-checks").font(.system(size: 17, weight: .semibold)).foregroundStyle(c.ink).padding(.top, 6)
+                    Text("Self-checks").font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink).padding(.top, 6)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), alignment: .leading)], alignment: .leading, spacing: 8) {
                         ForEach(m.monitors) { x in Label { Text(x.name).foregroundStyle(c.ink) } icon: { Image(systemName: x.complete ? "checkmark.circle.fill" : "clock").foregroundStyle(x.complete ? c.good : c.dim) }.font(.system(size: 15)) }
                     }
@@ -179,7 +180,7 @@ struct CodeRow: View {
                         if let n = code.note { Text("On your Kluger").fontWeight(.semibold); Text(n).foregroundStyle(c.dim) }
                     }.font(.system(size: 15)).foregroundStyle(c.ink)
                 }
-            }.multilineTextAlignment(.leading).padding(13).frame(maxWidth: .infinity, alignment: .leading).background(c.raised, in: .rect(cornerRadius: 15, style: .continuous))
+            }.multilineTextAlignment(.leading).padding(13).frame(maxWidth: .infinity, alignment: .leading).background(c.raised, in: .rect(cornerRadius: 12, style: .continuous))
         }.buttonStyle(Press())
     }
 }
@@ -201,12 +202,12 @@ struct SensorsTab: View {
                             Text(s.short).font(.system(size: 14)).foregroundStyle(c.dim).lineLimit(1)
                             if let v = o.readings.numbers[s.key] {
                                 HStack(alignment: .firstTextBaseline, spacing: 4) { Text(fmt(v, s.decimals)).font(.dial(20)).foregroundStyle(c.ink); Text(s.unit).font(.system(size: 13)).foregroundStyle(c.dim) }
-                                Sparkline(values: o.history[s.key] ?? [], color: c.amber).frame(height: 24)
+                                Sparkline(values: o.history[s.key] ?? [], color: c.accent).frame(height: 24)
                             } else { Text(o.readings.texts[s.key] ?? "").font(.system(size: 15, weight: .medium)).foregroundStyle(c.ink).lineLimit(2).frame(maxHeight: .infinity, alignment: .top) }
                         }.padding(12).frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).panel(16).accessibilityElement(children: .combine).accessibilityHint(s.name)
                     }
                 }
-                Text("\(all.count) readings · \(fmt(o.readsPerSecond, 0)) a second").font(.system(size: 14)).foregroundStyle(.white.opacity(0.8)).padding(8)
+                Text("\(all.count) readings · \(fmt(o.readsPerSecond, 0)) a second").font(.system(size: 14)).foregroundStyle(c.dim).padding(8)
             }
         }
     }
@@ -242,7 +243,7 @@ struct ServiceTab: View {
                             if let l = left { GeometryReader { g in Capsule().fill(c.raised); Capsule().fill(l < 0 ? c.bad : l < m.every * 0.1 ? c.warn : c.good).frame(width: g.size.width * max(0.02, min(1, 1 - l / m.every))) }.frame(height: 5) }
                         }
                         PillButton("Done", "checkmark") { text = odo.map { "\(Int($0))" } ?? ""; editing = m }
-                    }.padding(12).background(c.raised, in: .rect(cornerRadius: 15, style: .continuous))
+                    }.padding(12).background(c.raised, in: .rect(cornerRadius: 12, style: .continuous))
                 }
             }.padding(14)
         }.panel()

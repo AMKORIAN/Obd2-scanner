@@ -1,19 +1,29 @@
 L="-land -demo"
 shot dashboard 22 $L -screen dashboard -look night
+shot day-dash 16 $L -screen dashboard -look day -paint blue
+shot p-dash 20 -demo -screen dashboard -look night
 shot drive-dash 30 $L -screen dashboard -look night -drive "Bondi Beach"
 shot gauges 18 $L -screen kluger -tab gauges -look night
+shot grid 6 $L -screen grid -look night
+shot health 25 $L -screen kluger -tab health -look night
+shot codes 16 $L -screen kluger -tab codes -look day
+shot p-day 16 -demo -screen dashboard -look day -paint red
+shot maps 12 $L -screen maps -look night
+shot choose 20 $L -screen maps -look night -drive "Bondi Beach" -choose
+shot drive 30 $L -screen maps -look night -drive "Bondi Beach"
 shot sensors 25 $L -screen kluger -tab sensors -look night
 shot service 6 $L -screen kluger -tab service -look day
 shot music 8 $L -screen music -look night
-shot weather 12 $L -screen weather -look day -wall coast
-shot trips 45 $L -screen trips -look night -wall alpine
+shot weather 14 $L -screen weather -look night
+shot trips 45 $L -screen trips -look night
 shot phone 8 $L -screen phone -look night
 shot messages 8 $L -screen messages -look day
 shot calendar 8 $L -screen calendar -look night
-shot settings 8 $L -screen settings -look night
+shot settings 8 $L -screen settings -look night -paint graphite
 shot voice 14 $L -screen dashboard -look night -say "how's my car"
-shot petrol 12 $L -screen maps -look night -say "find petrol"
+shot petrol 14 $L -screen maps -look day -say "find petrol"
 shot connect 6 -land -screen kluger -look night
 shot p-gauges 16 -demo -screen kluger -tab gauges -look night
-shot p-grid 6 -demo -screen grid -look night -wall karri
+shot p-grid 6 -demo -screen grid -look day
 shot p-drive 30 -demo -screen maps -look night -drive "Bondi Beach"
+shot boot 2 -land

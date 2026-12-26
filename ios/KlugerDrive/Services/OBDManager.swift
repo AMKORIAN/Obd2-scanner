@@ -35,6 +35,7 @@ struct CarAlert: Identifiable, Equatable {
     @ObservationIgnored private lazy var ble: BLETransport = makeBLE()
     @ObservationIgnored private var poll: Task<Void, Never>?
     @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var scan: Task<Void, Never>?
     @ObservationIgnored private var drive = DriveAnalyzer()
     @ObservationIgnored private var healthModel = HealthAnalyzer()
     @ObservationIgnored private var alerted: [String: Date] = [:]
@@ -106,21 +107,22 @@ struct CarAlert: Identifiable, Equatable {
         stop(silent: true)
         if let id = remembered { ble.target = id; open(ble, demo: false); return }
         state = .scanning; found = []
-        Task {
-            do { try await ble.scan() } catch { state = .failed(error.localizedDescription) }
+        scan = Task {
+            do { try await ble.scan() } catch { if !Task.isCancelled { state = .failed(error.localizedDescription) }; return }
             try? await Task.sleep(for: .seconds(20))
-            if state == .scanning, found.isEmpty { ble.stopScan(); state = .failed("No adapter found. Plug it in, turn the ignition on and try again.") }
+            if !Task.isCancelled, state == .scanning, found.isEmpty { ble.stopScan(); state = .failed("No adapter found. Plug it in, turn the ignition on and try again.") }
         }
     }
 
-    func pick(_ a: FoundAdapter) { remembered = a.id; ble.target = a.id; open(ble, demo: false) }
+    func pick(_ a: FoundAdapter) { ble.target = a.id; open(ble, demo: false) }
     func forgetAdapter() { remembered = nil; disconnect() }
+    func chooseAnother() { remembered = nil; connect() }
     func startDemo() { userStopped = false; stop(silent: true); open(SimTransport(), demo: true) }
 
     func disconnect() { userStopped = true; stop(silent: false) }
 
     private func stop(silent: Bool) {
-        retry?.cancel(); poll?.cancel()
+        retry?.cancel(); poll?.cancel(); scan?.cancel()
         finishTrip()
         elm?.close(); elm = nil
         let t = transport; transport = nil
@@ -131,7 +133,7 @@ struct CarAlert: Identifiable, Equatable {
     }
 
     private func open(_ t: OBDTransport, demo: Bool) {
-        retry?.cancel(); poll?.cancel()
+        retry?.cancel(); poll?.cancel(); scan?.cancel()
         transport = t; isDemo = demo
         state = .connecting("Connecting")
         poll = Task { [weak self] in await self?.session(t) }
@@ -140,6 +142,9 @@ struct CarAlert: Identifiable, Equatable {
     private func session(_ t: OBDTransport) async {
         do {
             try await t.connect()
+            try Task.checkCancellation()
+            // Only an adapter that really linked is worth coming back to.
+            if let b = t as? BLETransport { remembered = b.target }
             let e = ELM327(t)
             elm = e
             t.onDisconnect = { [weak self, weak e] in e?.close(); self?.dropped() }
@@ -150,6 +155,7 @@ struct CarAlert: Identifiable, Equatable {
             vin = await e.info(2)
             var r = Readings()
             for p in PIDTable.staticPIDs where supported.contains(p) { if let d = try await e.query(1, p).first { PIDTable.decode(p, d, into: &r) } }
+            try Task.checkCancellation()
             readings = r
             drive = DriveAnalyzer(); healthModel = HealthAnalyzer(); trip = TripSummary(); lastLitres = 0; engineOffSince = nil
             trips.begin()
@@ -162,9 +168,17 @@ struct CarAlert: Identifiable, Equatable {
             elm?.close(); elm = nil
             t.onDisconnect = nil; t.disconnect()
             finishTrip()
-            state = .waiting(error.localizedDescription)
+            lostCar()
+            state = isDemo || remembered == nil ? .failed(error.localizedDescription) : .waiting(error.localizedDescription)
             scheduleRetry()
         }
+    }
+
+    /// Old readings would hide the GPS speed. The spot is only a parking spot if the car had stopped.
+    private func lostCar() {
+        let stopped = readings["speed"].map { $0 < 5 } ?? false
+        readings = Readings()
+        if stopped { onEngineOff?() }
     }
 
     private func dropped() {
@@ -172,8 +186,7 @@ struct CarAlert: Identifiable, Equatable {
         poll?.cancel()
         elm = nil
         finishTrip()
-        readings = Readings()
-        onEngineOff?()
+        lostCar()
         state = .waiting("The adapter disconnected")
         scheduleRetry()
     }
@@ -215,7 +228,7 @@ struct CarAlert: Identifiable, Equatable {
                 } catch { if e.closed { throw error } }
             }
             misses = got ? 0 : misses + 1
-            if misses > 6 { throw OBDError("The ignition looks off. I'll reconnect when the car is on.") }
+            if misses > 3 { throw OBDError("The ignition looks off. I'll reconnect when the car is on.") }
             if !supported.contains(0x42), Date().timeIntervalSince(lastVolts) > 5 {
                 lastVolts = Date()
                 if let u = await e.voltage() { r.numbers["volts"] = u }

@@ -34,9 +34,9 @@ struct TripsView: View {
     private var live: some View {
         let s = app.obd.trip
         return VStack(alignment: .leading, spacing: 11) {
-            HStack { Text("This drive").font(.system(size: 18, weight: .semibold)).foregroundStyle(c.ink); Spacer(); Text("\(s.score)").font(.dial(22, .bold)).foregroundStyle(c.score(s.score)) }
+            HStack { Text("This drive").font(.system(size: 18, weight: .medium)).foregroundStyle(c.ink); Spacer(); Text("\(s.score)").font(.dial(22, .bold)).foregroundStyle(c.score(s.score)) }
             TripStats(s: s)
-            if let i = s.issues.first { Label { Text("\(i.type.label): \(i.type.tip)").foregroundStyle(c.dim) } icon: { Image(systemName: i.type.symbol).foregroundStyle(c.amber) }.font(.system(size: 14)) }
+            if let i = s.issues.first { Label { Text("\(i.type.label): \(i.type.tip)").foregroundStyle(c.dim) } icon: { Image(systemName: i.type.symbol).foregroundStyle(c.accent) }.font(.system(size: 14)) }
         }.padding(15).panel()
     }
 }
@@ -59,31 +59,32 @@ struct TripDetail: View {
     @Environment(\.tall) private var tall
     let trip: Trip, close: () -> Void
     @State private var confirm = false
+    @State private var file: URL?
     var body: some View {
         let layout = tall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         layout {
             if trip.path.count > 2 {
                 Map {
                     MapPolyline(coordinates: trip.path).stroke(c.route, lineWidth: 5)
-                    ForEach(Array(trip.events.enumerated()), id: \.offset) { _, e in if let la = e.lat, let lo = e.lon { Marker(e.type.label, systemImage: e.type.symbol, coordinate: .init(latitude: la, longitude: lo)).tint(c.needle) } }
-                }.clipShape(.rect(cornerRadius: 22, style: .continuous))
+                    ForEach(Array(trip.events.enumerated()), id: \.offset) { _, e in if let la = e.lat, let lo = e.lon { Marker(e.type.label, systemImage: e.type.symbol, coordinate: .init(latitude: la, longitude: lo)).tint(c.bad) } }
+                }.clipShape(.rect(cornerRadius: 18, style: .continuous))
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
-                    HStack { Text("Drive score \(trip.summary.score)").font(.system(size: 21, weight: .semibold)).foregroundStyle(c.ink); Spacer(); Button(action: close) { Image(systemName: "xmark").foregroundStyle(c.dim).frame(width: 44, height: 44) }.accessibilityLabel("Close") }
+                    HStack { Text("Drive score \(trip.summary.score)").font(.system(size: 21, weight: .medium)).foregroundStyle(c.ink); Spacer(); Button(action: close) { Image(systemName: "xmark").foregroundStyle(c.dim).frame(width: 44, height: 44) }.accessibilityLabel("Close") }
                     TripStats(s: trip.summary)
                     Text("Speed").font(.system(size: 14)).foregroundStyle(c.dim)
-                    Sparkline(values: trip.samples.map(\.speed), color: c.amber).frame(height: 54)
+                    Sparkline(values: trip.samples.map(\.speed), color: c.accent).frame(height: 54)
                     ForEach(trip.summary.issues, id: \.type) { i in
-                        HStack(alignment: .top, spacing: 11) { Image(systemName: i.type.symbol).foregroundStyle(c.amber).frame(width: 22); VStack(alignment: .leading, spacing: 2) { Text("\(i.type.label) ×\(i.count)").font(.system(size: 16, weight: .semibold)).foregroundStyle(c.ink); Text(i.type.tip).font(.system(size: 14)).foregroundStyle(c.dim) } }
+                        HStack(alignment: .top, spacing: 11) { Image(systemName: i.type.symbol).foregroundStyle(c.accent).frame(width: 22); VStack(alignment: .leading, spacing: 2) { Text("\(i.type.label) ×\(i.count)").font(.system(size: 16, weight: .medium)).foregroundStyle(c.ink); Text(i.type.tip).font(.system(size: 14)).foregroundStyle(c.dim) } }
                     }
                     ForEach(trip.summary.praise, id: \.self) { p in Label { Text(p).foregroundStyle(c.ink) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(c.good) }.font(.system(size: 15)) }
                     HStack {
-                        if let u = trip.exportFile() { ShareLink(item: u) { Label("Export", systemImage: "square.and.arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(c.ink).padding(.horizontal, 16).frame(height: 46).background(c.raised, in: .capsule) } }
+                        if let u = file { ShareLink(item: u) { ButtonFace(title: "Export", symbol: "square.and.arrow.up") } }
                         PillButton("Delete", "trash", tint: c.bad) { confirm = true }
                     }
                 }.padding(16)
             }.panel()
-        }.confirmationDialog("Delete this trip?", isPresented: $confirm, titleVisibility: .visible) { Button("Delete trip", role: .destructive) { app.trips.delete(trip); close() } }
+        }.task { file = trip.exportFile() }.confirmationDialog("Delete this trip?", isPresented: $confirm, titleVisibility: .visible) { Button("Delete trip", role: .destructive) { app.trips.delete(trip); close() } }
     }
 }

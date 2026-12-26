@@ -67,18 +67,18 @@ struct RouteTracker {
 
 enum Maneuver {
     static func symbol(_ text: String) -> String {
-        let s = text.lowercased()
-        if s.contains("destination") || s.contains("arrive") { return "mappin.and.ellipse" }
-        if s.contains("u-turn") { return "arrow.uturn.down" }
-        if s.contains("roundabout") || s.contains("rotary") {
-            return s.contains("left") ? "arrow.turn.up.left" : s.contains("right") ? "arrow.turn.up.right" : "arrow.clockwise"
-        }
-        if s.contains("merge") { return "arrow.merge" }
-        if s.contains("exit") || s.contains("ramp") { return s.contains("right") ? "arrow.up.right" : "arrow.up.left" }
-        if s.contains("slight left") || s.contains("keep left") { return "arrow.up.left" }
-        if s.contains("slight right") || s.contains("keep right") { return "arrow.up.right" }
-        if s.contains("left") { return "arrow.turn.up.left" }
-        if s.contains("right") { return "arrow.turn.up.right" }
+        // Street names come after "onto", and "Wright St" or "Frampton Ave" must not pick the arrow.
+        let full = text.lowercased(), action = full.components(separatedBy: " onto ")[0].replacingOccurrences(of: #" on (?!the |your ).*"#, with: "", options: .regularExpression)
+        let words = Set(action.split { !$0.isLetter && $0 != "-" }.map(String.init))
+        func has(_ w: String...) -> Bool { !words.isDisjoint(with: w) }
+        let left = has("left"), right = has("right")
+        if has("destination", "arrive", "arrived") { return "mappin.and.ellipse" }
+        if has("u-turn") { return "arrow.uturn.down" }
+        if has("roundabout", "rotary") { return left ? "arrow.turn.up.left" : right ? "arrow.turn.up.right" : "arrow.clockwise" }
+        if has("merge") { return "arrow.merge" }
+        if has("exit", "ramp", "slight", "keep") { return right ? "arrow.up.right" : "arrow.up.left" }
+        if left { return "arrow.turn.up.left" }
+        if right { return "arrow.turn.up.right" }
         return "arrow.up"
     }
     static func distance(_ m: Double) -> String {
@@ -95,10 +95,10 @@ enum Maneuver {
     }
     /// Text-to-speech reads "Rd" and "M1" badly.
     static func spoken(_ s: String) -> String {
-        var t = s
+        var t = s.replacingOccurrences(of: "\\bSt\\b(?= [A-Z])", with: "Saint", options: .regularExpression)
         for (a, b) in [("Rd", "Road"), ("St", "Street"), ("Ave", "Avenue"), ("Av", "Avenue"), ("Dr", "Drive"), ("Hwy", "Highway"), ("Fwy", "Freeway"),
                        ("Pde", "Parade"), ("Tce", "Terrace"), ("Cres", "Crescent"), ("Ct", "Court"), ("Pl", "Place"), ("Ln", "Lane"), ("Mwy", "Motorway"), ("Blvd", "Boulevard")] {
-            t = t.replacingOccurrences(of: "\\b\(a)\\b(?! [A-Z][a-z]+ (Rd|St|Ave))", with: b, options: .regularExpression)
+            t = t.replacingOccurrences(of: "\\b\(a)\\b", with: b, options: .regularExpression)
         }
         return t
     }

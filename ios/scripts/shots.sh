@@ -21,5 +21,16 @@ shot() { # name wait args...
 }
 # The first launch on a fresh simulator is very slow, so do it before timing anything.
 t 240 xcrun simctl launch "$DEV" $ID >/dev/null; sleep 5; say warm
+# SELFTEST=1 runs the app's own test instead of the screenshots.
+if [ -n "${SELFTEST:-}" ]; then
+  t 20 xcrun simctl terminate "$DEV" $ID
+  t 150 xcrun simctl launch "$DEV" $ID -demo -selftest >/dev/null
+  F="$(xcrun simctl get_app_container "$DEV" $ID data)/Documents/selftest.txt"
+  for _ in $(seq 90); do sleep 8; grep -q "^DONE" "$F" 2>/dev/null && break; done
+  cat "$F"; cp "$F" "$OUT"/; cp ~/Library/Logs/DiagnosticReports/Kluger* "$OUT"/ 2>/dev/null
+  grep -q "^DONE" "$F" || { echo "FAIL the test did not finish"; exit 1; }
+  if grep -q "^FAIL" "$F"; then exit 1; fi
+  exit 0
+fi
 source "$(dirname "$0")/shotlist.sh"
 cp ~/Library/Logs/DiagnosticReports/Kluger* "$OUT"/ 2>/dev/null || true

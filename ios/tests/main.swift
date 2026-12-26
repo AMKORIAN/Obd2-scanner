@@ -47,6 +47,19 @@ check(Maneuver.spoken("Turn left onto Macquarie St") == "Turn left onto Macquari
 check(Maneuver.symbol("At the roundabout, take the second exit") == "arrow.clockwise", "roundabout symbol")
 check(Maneuver.distance(1234) == "1.2 km" && Maneuver.distance(260) == "250 m", "distances")
 
+check(Maneuver.spoken("Turn left onto St Kilda Rd") == "Turn left onto Saint Kilda Road", "speech keeps Saint")
+check(Maneuver.symbol("Continue onto Wright St") == "arrow.up" && Maneuver.symbol("Continue on Frampton Ave") == "arrow.up", "street names don't pick the arrow")
+check(Maneuver.symbol("Turn right onto Left Bank Rd") == "arrow.turn.up.right" && Maneuver.symbol("Take the exit on the left") == "arrow.up.left" && Maneuver.symbol("Keep right at the fork") == "arrow.up.right" && Maneuver.symbol("The destination is on your left") == "mappin.and.ellipse", "arrows")
+check(VoiceCommand.parse("tell me the weather") == .weather && VoiceCommand.parse("tell Sam that I'm late") == .message("sam", "i'm late"), "tell me isn't a message")
+check(VoiceCommand.parse("take me to home") == .goHome && VoiceCommand.parse("navigate to the nearest petrol station") == .nearby("petrol station"), "home and nearest")
+check(VoiceCommand.parse("when is the next train") != .weather && VoiceCommand.parse("show me the details") != .eta && VoiceCommand.parse("is it raining") == .weather, "whole words only")
+do {
+    var d = DriveAnalyzer(), v = Readings()
+    v.numbers = ["speed": 0, "rpm": 0]; _ = d.ingest(v, at: 1_000)
+    v.numbers = ["speed": 30, "rpm": 1500]; _ = d.ingest(v, at: 1_600); _ = d.ingest(v, at: 1_610)
+    check(d.trip.duration == 10, "a trip starts with the engine")
+}
+
 // The whole chain on the demo car.
 Task { @MainActor in
     let sim = SimTransport(), elm = ELM327(sim)

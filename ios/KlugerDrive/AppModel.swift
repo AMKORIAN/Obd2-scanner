@@ -10,13 +10,9 @@ enum Screen: String, CaseIterable, Identifiable {
         case .kluger: "Kluger"; case .trips: "Trips"; case .weather: "Weather"; case .headup: "Head-up"; case .settings: "Settings" }
     }
     var symbol: String {
-        switch self { case .dashboard: "rectangle.split.2x1.fill"; case .grid: "square.grid.2x2.fill"; case .maps: "location.north.fill"; case .phone: "phone.fill"; case .messages: "message.fill"
-        case .music: "music.note"; case .calendar: "calendar"; case .kluger: "gauge.with.needle.fill"; case .trips: "point.topleft.down.to.point.bottomright.curvepath.fill"; case .weather: "cloud.sun.fill"
-        case .headup: "windshield.front.and.heat.waves"; case .settings: "gearshape.fill" }
-    }
-    var colours: [UInt32] {
-        switch self { case .maps: [0x35B48F, 0x1B7F6D]; case .phone: [0x58C46B, 0x2C9447]; case .messages: [0x4FA3EE, 0x2470C8]; case .music: [0xEE6276, 0xBE2E50]; case .calendar: [0xFBF7EF, 0xE4DDCF]
-        case .kluger: [0xFFAF45, 0xDB6E15]; case .trips: [0x9A7BE0, 0x6748B4]; case .weather: [0x6FA9E8, 0x33609F]; case .headup: [0x2A3239, 0x0E1317]; default: [0x8D979F, 0x59636C] }
+        switch self { case .dashboard: "house"; case .grid: "square.grid.2x2"; case .maps: "location"; case .phone: "phone"; case .messages: "message"
+        case .music: "music.note"; case .calendar: "calendar"; case .kluger: "gauge.with.needle"; case .trips: "point.topleft.down.to.point.bottomright.curvepath"; case .weather: "cloud.sun"
+        case .headup: "windshield.front.and.heat.waves"; case .settings: "gearshape" }
     }
 }
 
@@ -43,8 +39,9 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     var draft: Draft?
     var booting = true
     var homeTime: TimeInterval?
+    /// Ticks each minute so the look can follow the sun.
+    private var clock = Date()
     @ObservationIgnored private var lastHomeCheck = Date.distantPast
-    @ObservationIgnored private var previewSync: Task<Void, Never>?
 
     struct Draft: Identifiable { let id = UUID(); let number: String, name: String, body: String }
 
@@ -56,6 +53,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         obd.onSpeak = { [weak self] in self?.speaker.say($0) }
         obd.onEngineOff = { [weak self] in guard let self, !self.obd.isDemo else { return }; self.nav.saveParking() }
         voice.onSpeak = { [weak self] in self?.speaker.say($0, always: true) }
+        voice.onMicrophone = { [weak self] on in if on { self?.speaker.stop() }; self?.speaker.hold = on }
         voice.onCommand = { [weak self] in await self?.handle($0) ?? "" }
         location.onUpdate = { [weak self] l in self?.moved(l) }
     }
@@ -63,7 +61,12 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     func start() {
         UIApplication.shared.isIdleTimerDisabled = true
         location.start(); music.start(); contacts.start(); calendar.start(); obd.resume()
+        Task { [weak self] in
+            while let self { self.clock = Date(); try? await Task.sleep(for: .seconds(60)) }
+        }
     }
+    /// Back from another app: pick up anything that changed meanwhile.
+    func resumed() { clock = Date(); calendar.load() }
 
     func open(_ s: Screen) {
         withAnimation(.spring(duration: 0.38, bounce: 0.12)) { screen = s }
@@ -84,7 +87,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     }
 
     /// km/h from the car when connected, otherwise from GPS.
-    var speed: Double? { obd.value("speed") ?? location.gpsSpeed }
+    var speed: Double? { (obd.isLive ? obd.value("speed") : nil) ?? location.gpsSpeed }
     var isMoving: Bool { (speed ?? 0) > 8 && !obd.isDemo && !location.simulated }
     var typingLocked: Bool { settings.lockTyping && isMoving }
 
@@ -93,7 +96,8 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         case .day: return false
         case .night: return true
         case .auto:
-            let h = Calendar.current.component(.hour, from: Date())
+            if let near = weather.forecast?.hours.min(by: { abs($0.date.timeIntervalSince(clock)) < abs($1.date.timeIntervalSince(clock)) }), abs(near.date.timeIntervalSince(clock)) < 3600 { return !near.day }
+            let h = Calendar.current.component(.hour, from: clock)
             return !(h >= 6 && h < 18)
         }
     }
@@ -101,7 +105,10 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     // MARK: Going places
 
     func go(to p: Place) async { open(.maps); await nav.choose(p) }
-    func nearby(_ q: String, _ title: String) async { open(.maps); await nav.search(q, title: title) }
+    func nearby(_ q: String, _ title: String) async {
+        open(.maps); await nav.search(q, title: title)
+        if nav.isDriving, let e = nav.error { obd.alert = CarAlert(title: e, detail: "", symbol: "magnifyingglass", critical: false) }
+    }
 
     func etaMessage() -> String {
         guard nav.isDriving, let d = nav.destination else { return "I'm driving at the moment. I'll reply when I stop." }
@@ -137,7 +144,9 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
             draft = Draft(number: n, name: p.name, body: body.prefix(1).uppercased() + body.dropFirst())
             return "Ready for \(p.name). Tap send when you're happy with it."
         case .play(nil): music.play(); return ""
-        case .play(let q?): return music.play(matching: q).map { "Playing \($0)." } ?? "I couldn't find \(q) in your library."
+        case .play(let q?):
+            guard music.allowed else { open(.music); return "Allow music first, then I can play \(q)." }
+            return music.play(matching: q).map { "Playing \($0)." } ?? "I couldn't find \(q) in your library."
         case .pause: music.pause(); return ""
         case .next: music.next(); return ""
         case .previous: music.previous(); return ""
@@ -154,6 +163,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         case .codes:
             guard obd.isLive else { return "I'm not connected to the car." }
             openCar(.codes)
+            guard obd.faults.scannedAt != nil else { return obd.codeError ?? "Still reading the codes. Ask me again in a moment." }
             let all = obd.faults.stored + obd.faults.pending
             return all.isEmpty ? "No trouble codes." : "\(all.count) code\(all.count == 1 ? "" : "s"). " + all.prefix(2).map { DTCDatabase.describe($0).title }.joined(separator: ". ")
         case .weather:

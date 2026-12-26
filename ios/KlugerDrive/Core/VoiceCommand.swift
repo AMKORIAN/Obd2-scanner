@@ -9,7 +9,8 @@ enum VoiceCommand: Equatable {
 
     static func parse(_ raw: String) -> VoiceCommand {
         let s = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-        func has(_ w: String...) -> Bool { w.contains(where: s.contains) }
+        // Matches from the start of a word, so "train" isn't rain and "orange" isn't range.
+        func has(_ w: String...) -> Bool { w.contains { (" " + s).contains(" " + $0) } }
         func after(_ prefixes: [String]) -> String? {
             for p in prefixes where s.hasPrefix(p + " ") {
                 let rest = s.dropFirst(p.count + 1).trimmingCharacters(in: .whitespaces)
@@ -18,9 +19,9 @@ enum VoiceCommand: Equatable {
             return nil
         }
         if has("stop navigat", "end navigat", "cancel navigat", "end route", "cancel route", "stop directions") { return .stopNavigation }
-        if ["take me home", "go home", "navigate home", "drive home", "directions home", "home", "let's go home"].contains(s) { return .goHome }
-        if ["take me to work", "go to work", "navigate to work", "drive to work", "directions to work", "work"].contains(s) { return .goWork }
-        if let r = after(["message", "text", "send a message to", "send a text to", "tell"]) {
+        if ["take me home", "take me to home", "navigate to home", "go to home", "drive to home", "go home", "navigate home", "drive home", "directions home", "home", "let's go home"].contains(s) { return .goHome }
+        if ["take me to work", "navigate work", "go to work", "navigate to work", "drive to work", "directions to work", "work"].contains(s) { return .goWork }
+        if let r = after(["message", "text", "send a message to", "send a text to"]) ?? (s.hasPrefix("tell me ") ? nil : after(["tell"])) {
             for sep in [" saying ", " that ", " to say "] {
                 if let x = r.range(of: sep) { return .message(String(r[..<x.lowerBound]), String(r[x.upperBound...])) }
             }
@@ -33,7 +34,10 @@ enum VoiceCommand: Equatable {
         if ["play", "play music", "play some music", "resume", "play something", "resume music"].contains(s) { return .play(nil) }
         if let r = after(["play"]) { return .play(r) }
         if has("where did i park", "where's my car", "where is my car", "where's the car", "parked") { return .parked }
-        if let r = after(["navigate to", "take me to", "directions to", "drive to", "go to", "get me to", "navigate"]) { return .navigate(r) }
+        if let r = after(["navigate to", "take me to", "directions to", "drive to", "go to", "get me to", "navigate"]) {
+            for p in ["the nearest ", "the closest ", "nearest ", "closest "] where r.hasPrefix(p) { return .nearby(String(r.dropFirst(p.count))) }
+            return .navigate(r)
+        }
         let places: [(String, [String])] = [("petrol station", ["petrol", "fuel up", "servo", "gas station", "fuel station"]), ("coffee", ["coffee", "cafe", "café"]),
                                             ("parking", ["parking", "car park"]), ("fast food", ["food", "hungry", "restaurant"]),
                                             ("supermarket", ["supermarket", "groceries"])]

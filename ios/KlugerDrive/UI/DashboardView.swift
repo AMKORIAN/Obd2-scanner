@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Map, music and the car on one screen.
+/// The car on one side, the map on the other, music underneath.
 struct DashboardView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
@@ -10,11 +10,11 @@ struct DashboardView: View {
     var body: some View {
         GeometryReader { g in
             if tall {
-                VStack(spacing: 10) { map; NowPlayingCard().frame(height: 150); CarCard().frame(height: 170); SuggestionRow() }
+                VStack(spacing: 10) { CarPane().frame(height: min(390, g.size.height * 0.56)); map; NowPlayingBar() }
             } else {
-                HStack(spacing: 10) {
-                    VStack(spacing: 10) { map; SuggestionRow() }.frame(width: g.size.width * 0.54)
-                    VStack(spacing: 10) { CarCard(); NowPlayingCard() }
+                HStack(spacing: 12) {
+                    CarPane().frame(width: g.size.width * 0.41)
+                    VStack(spacing: 10) { map; NowPlayingBar() }
                 }
             }
         }.padding(10)
@@ -29,45 +29,70 @@ struct DashboardView: View {
                 VStack(alignment: .leading) {
                     TurnCard(small: true)
                     Spacer()
-                    Text("\(clockText(app.nav.arrival)) · \(Navigator.short(app.nav.remainingTime))").font(.system(size: 15, weight: .semibold)).foregroundStyle(c.ink).padding(.horizontal, 13).frame(height: 34).panel(17).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text("\(clockText(app.nav.arrival)) · \(Navigator.short(app.nav.remainingTime))").font(.system(size: 15, weight: .medium)).foregroundStyle(c.ink).padding(.horizontal, 13).frame(height: 34).panel(10).frame(maxWidth: .infinity, alignment: .trailing)
                 }.padding(8).allowsHitTesting(false)
-            }
+            } else { SuggestionChip().padding(8) }
         }
-        .clipShape(.rect(cornerRadius: 22, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(c.line).allowsHitTesting(false) }
+        .clipShape(.rect(cornerRadius: 18, style: .continuous))
         .onChange(of: app.nav.phase) { following = true }
         .onAppear { following = true }
     }
 }
 
-struct CarCard: View {
+/// Speed, the car, how it's doing, and the four things you do most.
+struct CarPane: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
+    @Environment(\.tall) private var tall
     var body: some View {
-        let o = app.obd
-        Button { if o.isLive { app.openCar(.gauges) } else if o.hasRememberedAdapter { o.connect() } else { app.openCar(.gauges) } } label: {
-            HStack(spacing: 14) {
-                Dial(value: app.speed, maximum: 200, major: 40, minor: 2, readout: app.speed.map { "\(Int($0))" } ?? "–", unit: "km/h").aspectRatio(1, contentMode: .fit)
-                if o.isLive {
-                    VStack(alignment: .leading, spacing: 9) {
-                        LevelBar(title: "Coolant", symbol: "thermometer.medium", text: o.value("coolant").map { "\(Int($0))°" } ?? "–", fraction: o.value("coolant").map { ($0 - 30) / 90 }, tint: (o.value("coolant") ?? 0) >= 105 ? c.bad : nil)
-                        LevelBar(title: "Range", symbol: "fuelpump.fill", text: o.rangeKm.map { "\(Int($0)) km" } ?? "–", fraction: o.fuelPercent.map { $0 / 100 }, tint: (o.fuelPercent ?? 100) < 14 ? c.bad : nil)
-                        HStack(spacing: 6) {
-                            let bad = o.faults.stored.count + o.faults.pending.count
-                            Image(systemName: bad > 0 ? "engine.combustion.badge.exclamationmark.fill" : "checkmark.seal.fill").foregroundStyle(bad > 0 ? c.bad : c.good)
-                            Text(bad > 0 ? "\(bad) code\(bad == 1 ? "" : "s")" : "No codes").foregroundStyle(c.ink)
-                            Spacer(minLength: 0)
-                            if let h = o.health { Text("\(h.score)").font(.dial(15)).foregroundStyle(c.score(h.score)) }
-                        }.font(.system(size: 14, weight: .medium))
-                    }
+        let o = app.obd, moving = o.isLive || (app.speed ?? 0) > 5, bad = o.faults.stored.count + o.faults.pending.count
+        VStack(spacing: tall ? 12 : 6) {
+            HStack(alignment: .top) {
+                if moving {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(tall ? 72 : 62, .light)).foregroundStyle((app.speed ?? 0) > app.settings.speedLimit ? c.bad : c.ink).contentTransition(.numericText())
+                        Text("km/h").font(.system(size: 15)).foregroundStyle(c.dim)
+                    }.frame(height: tall ? 66 : 56)
                 } else {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Kluger").font(.system(size: 18, weight: .semibold)).foregroundStyle(c.ink)
-                        Text(o.state == .off ? "Tap to connect your OBD adapter" : o.statusText).font(.system(size: 14)).foregroundStyle(c.dim).multilineTextAlignment(.leading).lineLimit(3).minimumScaleFactor(0.85)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Kluger").font(.system(size: 30, weight: .medium)).foregroundStyle(c.ink)
                 }
-            }.padding(13).frame(maxWidth: .infinity, maxHeight: .infinity).panel()
+                Spacer(minLength: 6)
+                HStack(spacing: 6) {
+                    Circle().fill(o.isLive ? c.good : c.dim).frame(width: 7, height: 7)
+                    Text(o.isLive ? (o.isDemo ? "Demo" : "Connected") : o.state == .off ? "Not connected" : "Waiting").font(.system(size: 14)).foregroundStyle(c.dim).lineLimit(1)
+                }.padding(.top, moving ? 12 : 10)
+            }.padding(.horizontal, 6)
+            Button { app.openCar(.gauges) } label: { CarStage(paint: app.settings.paint, speed: app.speed ?? 0, lights: c.night && (o.engineRunning || app.nav.isDriving)) }.buttonStyle(Press())
+            if o.isLive {
+                HStack(spacing: 0) {
+                    stat(o.rangeKm.map { "\(Int($0)) km" } ?? "–", "Range", (o.fuelPercent ?? 100) < 14 ? c.bad : nil, .gauges)
+                    stat(o.value("coolant").map { "\(Int($0))°" } ?? "–", "Coolant", (o.value("coolant") ?? 0) >= 105 ? c.bad : nil, .gauges)
+                    stat(o.health.map { "\($0.score)" } ?? "–", "Health", o.health.map { $0.score < 60 ? c.bad : $0.score < 80 ? c.warn : c.ink }, .health)
+                }
+            } else if o.state == .off {
+                PillButton("Connect the car", filled: true) { app.openCar(.gauges); o.connect() }
+            } else {
+                Text(o.statusText).font(.system(size: 14)).foregroundStyle(c.dim).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
+            }
+            HStack(spacing: 0) {
+                quick("house", "Home") {
+                    if let h = app.settings.home { Task { await app.go(to: h) } } else {
+                        app.open(.maps); app.obd.alert = CarAlert(title: "Where's home?", detail: "Search for your address, then tap Set as home.", symbol: "house", critical: false)
+                    }
+                }
+                quick("fuelpump", "Petrol") { Task { await app.nearby("petrol station", "Petrol") } }
+                quick("parkingsign", "Parking") { Task { await app.nearby("parking", "Parking") } }
+                quick("engine.combustion", "Codes", badge: o.isLive && bad > 0 ? c.bad : nil) { app.openCar(.codes) }
+            }
+        }.padding(.vertical, 4)
+    }
+    private func stat(_ v: String, _ l: String, _ tint: Color?, _ tab: CarTab) -> some View {
+        Button { app.openCar(tab) } label: {
+            VStack(spacing: 0) { Text(v).font(.dial(20)).foregroundStyle(tint ?? c.ink).lineLimit(1).minimumScaleFactor(0.7); Text(l).font(.system(size: 13)).foregroundStyle(c.dim) }.frame(maxWidth: .infinity)
         }.buttonStyle(Press())
+    }
+    private func quick(_ s: String, _ l: String, badge: Color? = nil, _ run: @escaping () -> Void) -> some View {
+        RoundButton(symbol: s, label: l, badge: badge, caption: tall, action: run).frame(maxWidth: .infinity)
     }
 }
 
@@ -77,11 +102,10 @@ struct Artwork: View {
     var body: some View {
         ZStack {
             if let i = app.music.artwork { Image(uiImage: i).resizable().scaledToFill() } else {
-                LinearGradient(colors: [Color(hex: 0xC9583A), Color(hex: 0x5D2338)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Circle().fill(Color(hex: 0xFFC27A)).frame(width: size * 0.36).offset(x: size * 0.14, y: -size * 0.10)
-                Rectangle().fill(Color(hex: 0x3A1626)).frame(height: size * 0.36).frame(maxHeight: .infinity, alignment: .bottom)
+                LinearGradient(colors: [Color(hex: 0x4A4F57), Color(hex: 0x17191C)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Image(systemName: "music.note").font(.system(size: size * 0.38, weight: .thin)).foregroundStyle(.white.opacity(0.9))
             }
-        }.frame(width: size, height: size).clipShape(.rect(cornerRadius: size * 0.12, style: .continuous))
+        }.frame(width: size, height: size).clipShape(.rect(cornerRadius: max(8, size * 0.06), style: .continuous))
     }
 }
 
@@ -91,64 +115,60 @@ struct Transport: View {
     var large = false
     var body: some View {
         HStack(spacing: large ? 22 : 6) {
-            b("backward.fill", "Previous", large ? 26 : 19) { app.music.previous() }
-            b(app.music.playing ? "pause.fill" : "play.fill", app.music.playing ? "Pause" : "Play", large ? 38 : 27) { app.music.toggle() }
-            b("forward.fill", "Next", large ? 26 : 19) { app.music.next() }
+            b("backward.fill", "Previous", large ? 25 : 17) { app.music.previous() }
+            b(app.music.playing ? "pause.fill" : "play.fill", app.music.playing ? "Pause" : "Play", large ? 42 : 24) { app.music.toggle() }
+            b("forward.fill", "Next", large ? 25 : 17) { app.music.next() }
         }
     }
     private func b(_ s: String, _ l: String, _ z: CGFloat, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Image(systemName: s).font(.system(size: z, weight: .semibold)).foregroundStyle(c.ink).frame(width: large ? 70 : 52, height: large ? 60 : 48) }.buttonStyle(Press()).accessibilityLabel(l)
+        Button(action: run) { Image(systemName: s).font(.system(size: z, weight: .regular)).foregroundStyle(c.ink).frame(width: large ? 76 : 46, height: large ? 60 : 48) }.buttonStyle(Press()).accessibilityLabel(l)
     }
 }
 
-struct NowPlayingCard: View {
+struct NowPlayingBar: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
     var body: some View {
         let m = app.music
-        GeometryReader { g in
-            VStack(spacing: 4) {
-                Button { app.open(.music) } label: {
-                    HStack(spacing: 12) {
-                        Artwork(size: min(70, g.size.height - 72))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(m.title ?? "Nothing playing").font(.system(size: 17, weight: .semibold)).foregroundStyle(c.ink)
-                            Text(m.title == nil ? (m.allowed ? "Tap to choose music" : "Tap to set up music") : m.artist).font(.system(size: 14)).foregroundStyle(c.dim)
-                        }.lineLimit(1)
-                        Spacer(minLength: 0)
-                    }.frame(maxHeight: .infinity)
-                }.buttonStyle(Press())
-                Transport().disabled(m.title == nil && !m.allowed).opacity(m.title == nil && !m.allowed ? 0.4 : 1)
-            }.padding(.horizontal, 13).padding(.vertical, 8)
-        }.panel()
+        HStack(spacing: 4) {
+            Button { app.open(.music) } label: {
+                HStack(spacing: 12) {
+                    Artwork(size: 46)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(m.title ?? "Nothing playing").font(.system(size: 16, weight: .medium)).foregroundStyle(c.ink)
+                        Text(m.title == nil ? (m.allowed ? "Choose music" : "Set up music") : m.artist).font(.system(size: 14)).foregroundStyle(c.dim)
+                    }.lineLimit(1)
+                    Spacer(minLength: 0)
+                }.frame(maxHeight: .infinity)
+            }.buttonStyle(Press())
+            if m.title != nil || m.allowed { Transport() }
+        }.padding(.leading, 10).padding(.trailing, 6).frame(height: 66).panel()
     }
 }
 
 /// One useful thing to do next, chosen from what the app knows.
-struct SuggestionRow: View {
+struct SuggestionChip: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
     var body: some View {
         let s = suggestion
         Button(action: s.run) {
-            HStack(spacing: 11) {
-                Image(systemName: s.symbol).font(.system(size: 19, weight: .semibold)).foregroundStyle(c.amber).frame(width: 26)
+            HStack(spacing: 10) {
+                Image(systemName: s.symbol).font(.system(size: 18, weight: .light)).foregroundStyle(c.ink).frame(width: 24)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(s.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(c.ink)
+                    Text(s.title).font(.system(size: 15, weight: .medium)).foregroundStyle(c.ink)
                     Text(s.detail).font(.system(size: 13)).foregroundStyle(c.dim)
                 }.lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(c.dim)
-            }.padding(.horizontal, 15).frame(height: 56).panel(18)
+            }.padding(.horizontal, 13).frame(height: 48).panel(12)
         }.buttonStyle(Press())
     }
     private var suggestion: (symbol: String, title: String, detail: String, run: () -> Void) {
-        if let f = app.obd.fuelPercent, f < 14, !app.nav.isDriving { return ("fuelpump.fill", "Find petrol", app.obd.rangeKm.map { "About \(Int($0)) km left in the tank" } ?? "Fuel is low", { Task { await app.nearby("petrol station", "Petrol") } }) }
+        if let f = app.obd.fuelPercent, f < 14, !app.nav.isDriving { return ("fuelpump", "Find petrol", app.obd.rangeKm.map { "About \(Int($0)) km left in the tank" } ?? "Fuel is low", { Task { await app.nearby("petrol station", "Petrol") } }) }
         if let e = app.calendar.next, e.start.timeIntervalSinceNow < 7200 {
             return ("calendar", e.title, "\(e.start.formatted(date: .omitted, time: .shortened))\(e.location.map { " · \($0)" } ?? "")", { app.open(.calendar) })
         }
-        if let r = app.weather.forecast?.headsUp { return ("umbrella.fill", r, "Headlights on, longer gap to the car ahead", { app.open(.weather) }) }
-        if !app.nav.isDriving, let h = app.settings.home, let t = app.homeTime { return ("house.fill", "Home in \(Navigator.short(t))", "With traffic right now", { Task { await app.go(to: h) } }) }
+        if let r = app.weather.forecast?.headsUp { return ("umbrella", r, "Headlights on, longer gap to the car ahead", { app.open(.weather) }) }
+        if !app.nav.isDriving, let h = app.settings.home, let t = app.homeTime { return ("house", "Home in \(Navigator.short(t))", "With traffic right now", { Task { await app.go(to: h) } }) }
         if let w = app.weather.forecast { return (Forecast.symbol(w.code, day: w.isDay), "\(Int(w.temp.rounded()))° \(Forecast.text(w.code).lowercased())", "in \(w.place)", { app.open(.weather) }) }
         return ("magnifyingglass", "Where to?", "Search Apple Maps", { app.open(.maps) })
     }
@@ -160,6 +180,7 @@ struct HeadUpView: View {
     @State private var mirrored = true
     @State private var showControls = true
     @State private var before: CGFloat = 0.5
+    @Environment(\.scenePhase) private var phase
     var body: some View {
         let over = (app.speed ?? 0) > app.settings.speedLimit, col = Color(hex: over ? 0xFF4B2E : 0x7CFFB2)
         ZStack {
@@ -168,7 +189,7 @@ struct HeadUpView: View {
                 HStack(spacing: 30) {
                     VStack(spacing: -4) {
                         Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(min(g.size.height * 0.62, g.size.width * 0.27), .bold)).lineLimit(1).minimumScaleFactor(0.5)
-                        Text("km/h").font(.system(size: 24, weight: .semibold)).opacity(0.75)
+                        Text("km/h").font(.system(size: 24, weight: .medium)).opacity(0.75)
                     }.frame(maxWidth: .infinity)
                     if app.nav.isDriving, let t = app.nav.turn {
                         VStack(spacing: 8) {
@@ -198,6 +219,8 @@ struct HeadUpView: View {
         .contentShape(.rect).onTapGesture { withAnimation { showControls.toggle() } }
         .onAppear { before = UIScreen.main.brightness; UIScreen.main.brightness = 1 }
         .onDisappear { UIScreen.main.brightness = before }
+        // Leaving for another app must not keep the phone at full brightness.
+        .onChange(of: phase) { _, p in if p == .background || p == .inactive { UIScreen.main.brightness = before } else { UIScreen.main.brightness = 1 } }
     }
     private func bar(_ l: String, _ v: String, _ f: Double) -> some View {
         VStack(alignment: .leading, spacing: 5) {

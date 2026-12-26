@@ -65,7 +65,7 @@ struct Appointment: Identifiable { let id: String, title: String, start: Date, e
                         location: $0.location.flatMap { $0.isEmpty ? nil : $0.replacingOccurrences(of: "\n", with: ", ") }, coordinate: $0.structuredLocation?.geoLocation?.coordinate, color: Color(cgColor: $0.calendar.cgColor))
         }
     }
-    var next: Appointment? { events.first { !$0.allDay } }
+    var next: Appointment? { events.first { !$0.allDay && $0.end > Date() } }
 }
 
 struct Forecast {
