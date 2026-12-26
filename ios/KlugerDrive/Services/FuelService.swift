@@ -132,7 +132,8 @@ import Vision
             try VNImageRequestHandler(cgImage: cg, orientation: turn).perform([r])
             let pieces = (r.results ?? []).compactMap { o -> (text: String, x: Double, y: Double, height: Double)? in
                 guard let t = o.topCandidates(1).first?.string else { return nil }
-                return (t, o.boundingBox.minX, 1 - o.boundingBox.midY, o.boundingBox.height)
+                let b = o.boundingBox
+                return (text: t, x: Double(b.minX), y: Double(1 - b.midY), height: Double(b.height))
             }
             return ReceiptParser.parse(ReceiptParser.rows(pieces))
         }.value
