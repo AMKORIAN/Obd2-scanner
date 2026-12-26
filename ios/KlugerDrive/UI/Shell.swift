@@ -42,6 +42,7 @@ struct Shell: View {
             case .music: MusicView()
             case .calendar: CalendarView()
             case .kluger: CarView()
+            case .fuel: FuelView()
             case .trips: TripsView()
             case .weather: WeatherView()
             case .settings: SettingsView()
@@ -110,7 +111,7 @@ struct AppGrid: View {
     @Environment(\.tall) private var tall
     var body: some View {
         GeometryReader { g in
-            let cols = tall ? 3 : 5, rows = CGFloat((Screen.apps.count + cols - 1) / cols)
+            let cols = tall ? 3 : 6, rows = CGFloat((Screen.apps.count + cols - 1) / cols)
             let icon = min(g.size.width / CGFloat(cols) * 0.62, (g.size.height / rows) * 0.56, 92)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: cols), spacing: 0) {
                 ForEach(Screen.apps) { s in
@@ -156,7 +157,7 @@ struct AlertBanner: View {
                         if !a.detail.isEmpty { Text(a.detail).font(.system(size: 14)).foregroundStyle(c.dim) }
                     }
                     Spacer(minLength: 6)
-                    if a.symbol == "fuelpump.fill" { PillButton("Find petrol", filled: true) { app.obd.alert = nil; Task { await app.nearby("petrol station", "Petrol") } } }
+                    if a.symbol == "fuelpump.fill" { PillButton("Find petrol", filled: true) { app.obd.alert = nil; app.petrol() } }
                     Button { app.obd.alert = nil } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(c.dim).frame(width: 44, height: 44) }.accessibilityLabel("Dismiss")
                 }
                 .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8).frame(maxWidth: 520)

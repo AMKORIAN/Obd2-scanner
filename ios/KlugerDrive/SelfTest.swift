@@ -15,6 +15,18 @@ import SwiftUI
         return test()
     }
 
+    /// A picture of a petrol receipt, slightly crooked, for trying the reader without a camera.
+    static func receipt() -> UIImage {
+        let day = FuelCheck.formatter("dd/MM/yyyy", zone: .current).string(from: Date().addingTimeInterval(-86_400))
+        let rows = [("BP Artarmon", ""), ("TAX INVOICE", ""), ("\(day) 08:15", ""), ("Pump 04  ULP 91", ""), ("45.23 L @ 189.9 c/L", "$85.89"), ("TOTAL", "$85.89"), ("GST included", "$7.81")]
+        return UIGraphicsImageRenderer(size: CGSize(width: 760, height: 900)).image { g in
+            UIColor(white: 0.93, alpha: 1).setFill(); g.fill(CGRect(x: 0, y: 0, width: 760, height: 900))
+            g.cgContext.rotate(by: 0.012)
+            let a: [NSAttributedString.Key: Any] = [.font: UIFont.monospacedSystemFont(ofSize: 34, weight: .regular), .foregroundColor: UIColor(white: 0.2, alpha: 1)]
+            for (i, r) in rows.enumerated() { r.0.draw(at: CGPoint(x: 50, y: 70 + i * 95), withAttributes: a); r.1.draw(at: CGPoint(x: 560, y: 70 + i * 95), withAttributes: a) }
+        }
+    }
+
     static func run(_ app: AppModel) async {
         let nav = app.nav, obd = app.obd
         lines = []; app.booting = false
@@ -75,6 +87,17 @@ import SwiftUI
         for (say, want) in [("how's my car", "Health score"), ("any trouble codes", "code"), ("how much fuel", "percent"), ("what's the weather", "degrees"), ("how fast am I going", "kilometres"), ("blah blah", "I heard")] {
             let a = await app.handle(say); note(a.contains(want), "“\(say)”: \(a)")
         }
+        let d = (try? await FuelService.read(receipt())) ?? ReceiptDraft()
+        note(d.litres == 45.23 && d.total == 85.89 && d.fuel == .u91 && d.station == "BP Artarmon" && d.date != nil && d.checked, "reads a receipt photo (\(d.litres ?? 0) L, $\(d.total ?? 0), \(d.fuel?.name ?? "?"), \(d.station ?? "?"))")
+        var buy = FuelPurchase(date: d.date ?? Date(), station: d.station ?? "", fuel: d.fuel, litres: 45.23, total: 85.89, scanned: true)
+        let had = app.fuel.purchases.count
+        app.fuel.save(buy); note(FuelService().purchases.contains(buy), "fill-ups are kept")
+        note(abs((app.fuel.cost(litres: 10, at: Date()) ?? 0) - 18.99) < 0.01, "a trip is costed at the last receipt's price")
+        buy.total = 80; app.fuel.save(buy); note(app.fuel.purchases.count == had + 1 && app.fuel.purchases.contains(buy), "a fill-up can be corrected")
+        app.fuel.delete(buy); note(FuelService().purchases.count == had, "a fill-up can be deleted")
+        app.fuel.setKey("not-a-real-key", "not-a-real-secret"); await app.fuel.refresh(app.location.location, .u91, force: true)
+        note(app.fuel.servos.isEmpty && app.fuel.problem != nil, "a wrong FuelCheck key says so: \(app.fuel.problem ?? "nothing")")
+        app.fuel.forgetKey(); note(!app.fuel.hasKey, "the key can be removed")
         let song = app.music.title; app.music.next(); note(app.music.title != song, "next song")
         let was = app.music.playing; app.music.toggle(); note(app.music.playing != was, "play and pause")
         app.music.seek(60); note(abs(app.music.elapsed - 60) < 2, "seek")

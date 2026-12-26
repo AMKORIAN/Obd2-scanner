@@ -337,6 +337,10 @@ struct SettingsView: View {
                         if s.spotifyID.isEmpty { PillButton("Set up Spotify", filled: true) { app.open(.music) } } else { PillButton("Set up Spotify again") { app.music.connectSpotify(""); app.open(.music) } }
                     }
                 }
+                section("Fuel") {
+                    Picker("Fuel", selection: $s.fuelKind) { ForEach(FuelKind.allCases) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
+                    HStack { Text("Petrol prices"); Spacer(); if app.fuel.hasKey { PillButton("Remove key") { app.fuel.forgetKey() } } else { PillButton("Set up") { app.fuelTab = .prices; app.open(.fuel) } } }.frame(minHeight: 44)
+                }
                 section("Kluger") {
                     Toggle("Connect automatically", isOn: $s.autoConnect).frame(minHeight: 44)
                     row("Adapter", app.obd.isLive ? app.obd.adapterName : app.obd.statusText)
@@ -350,7 +354,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Text("Trips, contacts and calendar stay on this phone. Searches and routes go to Apple Maps, and a rounded position goes to Open-Meteo for the weather. If you use Spotify, song requests go to Spotify. Health and driving scores are guides, not a mechanic's inspection.").font(.system(size: 14)).foregroundStyle(c.dim)
+                Text("Trips, contacts and calendar stay on this phone. Searches and routes go to Apple Maps, and a rounded position goes to Open-Meteo for the weather. If you use Spotify, song requests go to Spotify. If you set up petrol prices, a rounded position goes to NSW FuelCheck. Receipts are read on this phone and never sent. Health and driving scores are guides, not a mechanic's inspection.").font(.system(size: 14)).foregroundStyle(c.dim)
             }.font(.system(size: 17)).foregroundStyle(c.ink).padding(16)
         }.scrollDismissesKeyboard(.immediately).panel().padding(10)
     }

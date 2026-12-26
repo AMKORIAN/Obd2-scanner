@@ -33,3 +33,10 @@ shot home-petrol 16 $L -screen dashboard -look day -say "find petrol"
 shot p-home-drive 32 -demo -screen dashboard -look day -drive "Bondi Beach"
 shot p-home-choose 24 -demo -screen dashboard -look night -drive "Bondi Beach" -choose
 shot home-off 10 -land -screen dashboard -look day
+shot fuel 16 $L -screen fuel -tab prices -look day
+shot fuel-night 16 $L -screen fuel -tab prices -look night
+shot spending 12 $L -screen fuel -tab spending -look night
+shot p-spending 12 -demo -screen fuel -tab spending -look day
+shot p-fuel 16 -demo -screen fuel -tab prices -look night
+shot receipt 18 $L -screen fuel -tab spending -look night -receipt
+shot fuel-setup 8 -land -screen fuel -look night

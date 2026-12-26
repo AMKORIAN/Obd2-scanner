@@ -21,7 +21,7 @@ struct TripsView: View {
                             Text(t.summary.grade).font(.dial(21, .bold)).foregroundStyle(c.score(t.summary.score)).frame(width: 46)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(t.summary.start.formatted(.dateTime.weekday(.wide).day().month().hour().minute())).font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink)
-                                Text("\(fmt(t.summary.km, 1)) km · \(Navigator.short(t.summary.duration))\(t.summary.economy.map { " · \(fmt($0, 1)) L/100 km" } ?? "")\(t.demo ? " · Demo" : "")").font(.system(size: 14)).foregroundStyle(c.dim)
+                                Text("\(fmt(t.summary.km, 1)) km · \(Navigator.short(t.summary.duration))\(t.summary.economy.map { " · \(fmt($0, 1)) L/100 km" } ?? "")\(app.fuel.cost(litres: t.summary.litres, at: t.summary.start).map { " · \(money($0))" } ?? "")\(t.demo ? " · Demo" : "")").font(.system(size: 14)).foregroundStyle(c.dim)
                             }
                             Spacer(); Image(systemName: "chevron.right").foregroundStyle(c.dim)
                         }.padding(13).panel(17)
@@ -35,7 +35,7 @@ struct TripsView: View {
         let s = app.obd.trip
         return VStack(alignment: .leading, spacing: 11) {
             HStack { Text("This drive").font(.system(size: 18, weight: .medium)).foregroundStyle(c.ink); Spacer(); Text("\(s.score)").font(.dial(22, .bold)).foregroundStyle(c.score(s.score)) }
-            TripStats(s: s)
+            TripStats(s: s, cost: app.fuel.cost(litres: s.litres, at: s.start))
             if let i = s.issues.first { Label { Text("\(i.type.label): \(i.type.tip)").foregroundStyle(c.dim) } icon: { Image(systemName: i.type.symbol).foregroundStyle(c.accent) }.font(.system(size: 14)) }
         }.padding(15).panel()
     }
@@ -43,10 +43,10 @@ struct TripsView: View {
 
 struct TripStats: View {
     @Environment(\.palette) private var c
-    let s: TripSummary
+    let s: TripSummary; var cost: Double?
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), alignment: .leading)], alignment: .leading, spacing: 11) {
-            item("Distance", "\(fmt(s.km, 1)) km"); item("Time", Navigator.short(s.duration)); item("Fuel", "\(fmt(s.litres, 1)) L"); item("L/100 km", s.economy.map { fmt($0, 1) } ?? "–")
+            item("Distance", "\(fmt(s.km, 1)) km"); item("Time", Navigator.short(s.duration)); item("Fuel", "\(fmt(s.litres, 1)) L"); if let cost { item("Fuel cost", money(cost)) }; item("L/100 km", s.economy.map { fmt($0, 1) } ?? "–")
             item("Average", "\(Int(s.averageSpeed)) km/h"); item("Top speed", "\(Int(s.maxSpeed)) km/h"); if let z = s.best0to100 { item("0–100", "\(fmt(z, 1)) s") }
         }
     }
@@ -72,7 +72,9 @@ struct TripDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
                     HStack { Text("Drive score \(trip.summary.score)").font(.system(size: 21, weight: .medium)).foregroundStyle(c.ink); Spacer(); Button(action: close) { Image(systemName: "xmark").foregroundStyle(c.dim).frame(width: 44, height: 44) }.accessibilityLabel("Close") }
-                    TripStats(s: trip.summary)
+                    let cost = app.fuel.cost(litres: trip.summary.litres, at: trip.summary.start)
+                    TripStats(s: trip.summary, cost: cost)
+                    Text(cost == nil ? "Scan a petrol receipt in Fuel to see what trips cost." : "Fuel and cost are estimates, from the engine's sensors and the price on your last receipt before this trip.").font(.system(size: 13)).foregroundStyle(c.dim)
                     Text("Speed").font(.system(size: 14)).foregroundStyle(c.dim)
                     Sparkline(values: trip.samples.map(\.speed), color: c.accent).frame(height: 54)
                     ForEach(trip.summary.issues, id: \.type) { i in

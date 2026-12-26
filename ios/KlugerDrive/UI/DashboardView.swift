@@ -188,7 +188,7 @@ struct SuggestionChip: View {
         }.buttonStyle(Press())
     }
     private var suggestion: (symbol: String, title: String, detail: String, run: () -> Void) {
-        if let f = app.obd.fuelPercent, f < 14, !app.nav.isDriving { return ("fuelpump", "Find petrol", app.obd.rangeKm.map { "About \(Int($0)) km left in the tank" } ?? "Fuel is low", { Task { await app.nearby("petrol station", "Petrol") } }) }
+        if let f = app.obd.fuelPercent, f < 14, !app.nav.isDriving { return ("fuelpump", "Find petrol", app.obd.rangeKm.map { "About \(Int($0)) km left in the tank" } ?? "Fuel is low", { app.petrol() }) }
         if let e = app.calendar.next, e.start.timeIntervalSinceNow < 7200 {
             return ("calendar", e.title, "\(e.start.formatted(date: .omitted, time: .shortened))\(e.location.map { " · \($0)" } ?? "")", { app.open(.calendar) })
         }

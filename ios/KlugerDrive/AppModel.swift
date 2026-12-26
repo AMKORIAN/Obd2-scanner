@@ -2,16 +2,16 @@ import CoreLocation
 import SwiftUI
 
 enum Screen: String, CaseIterable, Identifiable {
-    case dashboard, grid, maps, phone, messages, music, calendar, kluger, trips, weather, headup, settings
+    case dashboard, grid, maps, phone, messages, music, calendar, kluger, fuel, trips, weather, headup, settings
     var id: String { rawValue }
-    static let apps: [Screen] = [.maps, .phone, .messages, .music, .calendar, .kluger, .trips, .weather, .headup, .settings]
+    static let apps: [Screen] = [.maps, .phone, .messages, .music, .calendar, .kluger, .fuel, .trips, .weather, .headup, .settings]
     var name: String {
         switch self { case .dashboard: "Dashboard"; case .grid: "Apps"; case .maps: "Maps"; case .phone: "Phone"; case .messages: "Messages"; case .music: "Music"; case .calendar: "Calendar"
-        case .kluger: "Kluger"; case .trips: "Trips"; case .weather: "Weather"; case .headup: "Head-up"; case .settings: "Settings" }
+        case .kluger: "Kluger"; case .fuel: "Fuel"; case .trips: "Trips"; case .weather: "Weather"; case .headup: "Head-up"; case .settings: "Settings" }
     }
     var symbol: String {
         switch self { case .dashboard: "house"; case .grid: "square.grid.2x2"; case .maps: "location"; case .phone: "phone"; case .messages: "message"
-        case .music: "music.note"; case .calendar: "calendar"; case .kluger: "gauge.with.needle"; case .trips: "point.topleft.down.to.point.bottomright.curvepath"; case .weather: "cloud.sun"
+        case .music: "music.note"; case .calendar: "calendar"; case .kluger: "gauge.with.needle"; case .fuel: "fuelpump"; case .trips: "point.topleft.down.to.point.bottomright.curvepath"; case .weather: "cloud.sun"
         case .headup: "windshield.front.and.heat.waves"; case .settings: "gearshape" }
     }
 }
@@ -30,6 +30,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     let weather = WeatherService()
     let voice = VoiceAssistant()
     let speaker = Speaker()
+    let fuel = FuelService()
 
     var screen = Screen.dashboard
     var carTab = CarTab.gauges
@@ -37,6 +38,8 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         didSet { Store.save("recentApps", recents.map(\.rawValue)) }
     }
     var draft: Draft?
+    var fuelTab = FuelTab.prices
+    var fillUp: FillUp?
     var booting = true
     var homeTime: TimeInterval?
     /// Ticks each minute so the look can follow the sun.
@@ -117,6 +120,11 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     func nearby(_ q: String, _ title: String) async {
         showMap(); await nav.search(q, title: title)
         if nav.isDriving || screen == .dashboard, let e = nav.error { obd.alert = CarAlert(title: e, detail: "", symbol: "magnifyingglass", critical: false) }
+    }
+
+    /// Prices when they're set up, otherwise the nearest servos.
+    func petrol() {
+        if fuel.hasKey { fuelTab = .prices; open(.fuel) } else { Task { await nearby("petrol station", "Petrol") } }
     }
 
     func etaMessage() -> String {

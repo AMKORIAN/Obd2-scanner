@@ -277,7 +277,7 @@ struct MapPane: View {
                         }
                     }
                     if let w = app.settings.work { chip("briefcase", "Work") { Task { await app.go(to: w) } } }
-                    chip("fuelpump", "Petrol") { Task { await app.nearby("petrol station", "Petrol") } }
+                    chip("fuelpump", "Petrol") { app.petrol() }
                     chip("parkingsign", "Parking") { Task { await app.nearby("parking", "Parking") } }
                     chip("cup.and.saucer", "Coffee") { Task { await app.nearby("coffee", "Coffee") } }
                     chip("fork.knife", "Food") { Task { await app.nearby("restaurant", "Food") } }

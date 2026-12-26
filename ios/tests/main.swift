@@ -32,6 +32,37 @@ let cases: [(String, VoiceCommand)] = [
 ]
 for (s, want) in cases { let got = VoiceCommand.parse(s); check(got == want, "“\(s)” → \(got)") }
 
+// Fuel: receipts laid out the way the big chains print them.
+let syd = TimeZone(identifier: "Australia/Sydney")!
+let today = FuelCheck.formatter("yyyy-MM-dd HH:mm").date(from: "2026-12-26 18:00")!
+func receipt(_ name: String, _ rows: [String], _ l: Double?, _ t: Double?, _ f: FuelKind?, _ when: String?, _ st: String?, checked: Bool = true) {
+    let d = ReceiptParser.parse(rows, now: today, zone: syd)
+    let got = d.date.map { FuelCheck.formatter("yyyy-MM-dd HH:mm").string(from: $0) }
+    check(d.litres == l && d.total == t && d.fuel == f && got == when && d.station == st && d.checked == checked, "receipt \(name): \(d.litres ?? -1) L $\(d.total ?? -1) \(d.fuel?.name ?? "-") \(got ?? "-") \(d.station ?? "-") \(d.checked)")
+}
+receipt("BP", ["BP Artarmon", "ABN 12 345 678 901", "TAX INVOICE", "24/12/2026 14:05", "PUMP 04 ULP 91", "45.23 L @ 189.9 c/L $85.89", "TOTAL $85.89", "GST INCLUDED 7.81"], 45.23, 85.89, .u91, "2026-12-24 14:05", "BP Artarmon")
+receipt("Ampol with a discount", ["AMPOL", "Tax Invoice", "Date: 02-12-26 07:41 AM", "Premium 98", "40.00L @ $2.099/L", "$83.96", "Discount 4c/L -$1.60", "Total $82.36", "VISA 82.36"], 40, 82.36, .p98, "2026-12-02 07:41", "Ampol")
+receipt("7-Eleven with a coffee", ["7-ELEVEN 2231", "12 NOV 2026 6:15PM", "E10 32.15 @ 1.769 56.87", "Coffee 2.00", "TOTAL 58.87"], 32.15, 56.87, .e10, "2026-11-12 18:15", "7-Eleven")
+receipt("Costco", ["COSTCO WHOLESALE", "2026-10-03 11:20:09", "Pump 7", "Product Unleaded", "Litres 50.123", "Price/L $1.659", "Fuel Sale $83.15", "Total $83.15"], 50.123, 83.15, .u91, "2026-10-03 11:20", "Costco Wholesale")
+receipt("Shell, columns apart", ["Reddy Express", "Lane Cove", "15/11/26 20:10", "V-Power", "Volume 38.50 LTR", "Unit Price 209.9", "Amount", "$80.81"], 38.5, 80.81, .p98, "2026-11-15 20:10", "Reddy Express")
+receipt("misread letters", ["UNITED", "1/12/2026", "ULP 91", "3O.OO L @ 18O.O c/L", "$54.OO"], 30, 54, .u91, "2026-12-01 12:00", "United")
+receipt("no price per litre", ["METRO PETROLEUM", "ULP 41.10 L", "TOTAL $74.80"], 41.1, 74.8, .u91, nil, "Metro Petroleum", checked: false)
+receipt("not a receipt", ["Hello there", "Page 3 of 9"], nil, nil, nil, nil, "Hello There", checked: false)
+check(ReceiptParser.rows([("85.89", 0.8, 0.501, 0.02), ("45.23 L", 0.1, 0.5, 0.02), ("TOTAL", 0.1, 0.55, 0.02)]) == ["45.23 L 85.89", "TOTAL"], "receipt columns join into rows")
+
+var sydney = Calendar(identifier: .gregorian); sydney.timeZone = syd
+func fill(_ d: String, _ l: Double, _ t: Double) -> FuelPurchase { FuelPurchase(date: FuelCheck.formatter("yyyy-MM-dd").date(from: d)!, station: "", fuel: nil, litres: l, total: t) }
+let fills = [fill("2026-12-20", 40, 80), fill("2026-12-01", 50, 90), fill("2026-10-31", 30, 60), fill("2025-01-01", 10, 10)]
+let months = FuelLedger.months(fills, count: 6, now: today, calendar: sydney)
+check(months.map(\.total) == [0, 0, 0, 60, 0, 170] && months.last?.count == 2, "monthly totals \(months.map(\.total))")
+check(FuelLedger.price(fills, at: fills[1].date.addingTimeInterval(9999)) == 1.8 && FuelLedger.price(fills, at: today) == 2 && FuelLedger.price(fills, at: .distantPast) == 1 && FuelLedger.price([], at: today) == nil, "a trip uses the fill-up before it")
+check(FuelLedger.isRepeat(fill("2026-12-20", 40, 80), in: fills) && !FuelLedger.isRepeat(fill("2026-12-20", 41, 80), in: fills), "spots a receipt scanned twice")
+
+let answer = #"{"stations":[{"brand":"BP","code":"1","name":"BP A","address":"1 A St","location":{"distance":1,"latitude":-33.87,"longitude":151.21}},{"brand":"Ampol","code":2,"name":"Ampol B","address":"2 B St","location":{"latitude":"-33.88","longitude":"151.20"}},{"brand":"Far","code":3,"name":"Far","address":"","location":{"latitude":-33.99,"longitude":151.2}}],"prices":[{"stationcode":"1","fueltype":"U91","price":199.9,"lastupdated":"26/12/2026 08:00:00"},{"stationcode":2,"fueltype":"U91","price":"181.9","lastupdated":"2026-12-26 09:30:00"},{"stationcode":3,"fueltype":"U91","price":150}]}"#
+let servos = try FuelCheck.servos(Data(answer.utf8), latitude: -33.8737, longitude: 151.2069, within: 7000, fuel: .u91)
+check(servos.map(\.id) == ["2", "1"] && servos[0].price == 181.9 && servos.allSatisfy { $0.updated != nil && $0.metres < 7000 }, "FuelCheck prices, cheapest first, within 7 km")
+check((try? FuelCheck.servos(Data("oops".utf8), latitude: 0, longitude: 0, within: 1, fuel: .e10)) == nil, "a broken answer is an error")
+
 // A 1 km L-shaped route: 500 m north, then 500 m east.
 let a = CLLocationCoordinate2D(latitude: -33.86, longitude: 151.2), b = CLLocationCoordinate2D(latitude: -33.86 + 500 / 111_320, longitude: 151.2)
 let c = CLLocationCoordinate2D(latitude: b.latitude, longitude: 151.2 + 500 / (111_320 * cos(b.latitude * .pi / 180)))
