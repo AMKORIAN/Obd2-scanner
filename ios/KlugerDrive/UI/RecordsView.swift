@@ -158,19 +158,22 @@ struct ExportSheet: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack { Text("Export \(list.count) recording\(list.count == 1 ? "" : "s")").font(.system(size: 21, weight: .medium)); Spacer(); Button { dismiss() } label: { Image(systemName: "xmark").foregroundStyle(c.dim).frame(width: 44, height: 44) }.accessibilityLabel("Close") }
                 option("Report for a mechanic", "PDF with codes, health and sensor ranges", $options.report)
                 option("Every sensor reading", "A spreadsheet file (CSV) for each session", $options.readings)
                 option("Trouble codes", "Spreadsheet with meanings and likely causes", $options.codes)
                 option("Trip summary", "Spreadsheet with one line for each session", $options.summary)
                 option("Include where I drove", "Adds your location to the sensor readings", $options.location).disabled(!options.readings).opacity(options.readings ? 1 : 0.45)
-                if let problem { Text(problem).font(.system(size: 15)).foregroundStyle(c.bad) }
-                HStack {
-                    PillButton(working ? "Preparing" : "Create and share", working ? nil : "square.and.arrow.up", filled: true, action: make).disabled(working || options.isEmpty).opacity(working || options.isEmpty ? 0.45 : 1)
-                    if working { ProgressView().padding(.leading, 8) }
-                }.padding(.top, 4)
-            }.foregroundStyle(c.ink).padding(20)
+            }.foregroundStyle(c.ink).padding(.horizontal, 20).padding(.top, 10)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                PillButton(working ? "Preparing" : "Create and share", working ? nil : "square.and.arrow.up", filled: true, action: make).disabled(working || options.isEmpty).opacity(working || options.isEmpty ? 0.45 : 1)
+                if working { ProgressView().padding(.leading, 8) }
+                if let problem { Text(problem).font(.system(size: 15)).foregroundStyle(c.bad).lineLimit(2).padding(.leading, 8) }
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 20).padding(.vertical, 8).background(c.ground)
         }
         .background(c.ground)
         .presentationDetents([.large])

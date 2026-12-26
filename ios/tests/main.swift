@@ -124,6 +124,7 @@ do {
     let html = RecordExport.html([r])
     check(html.contains("P0171") && html.contains("VIN TEST") && html.contains("Coolant temperature") && !html.contains("151.25"), "report")
     check(RecordExport.field("a \"b\", c") == "\"a \"\"b\"\", c\"", "CSV quoting")
+    check(RecordExport.titled("Ratio (λ)", "λ") == "Ratio (λ)" && RecordExport.titled("Speed", "km/h") == "Speed (km/h)", "units once")
     var used = Set<String>(); check([RecordExport.name("x", "csv", used: &used), RecordExport.name("x", "csv", used: &used)] == ["x.csv", "x (2).csv"], "no two files share a name")
 }
 

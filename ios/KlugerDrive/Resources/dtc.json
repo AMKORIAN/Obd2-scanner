@@ -257,7 +257,7 @@
     "Weak fuel pump or clogged fuel filter",
     "Leaking exhaust before the A/F sensor"
    ],
-   "fix": "Clean the MAF sensor with MAF cleaner, then check all vacuum hoses and the PCV valve. Watch the long-term fuel trim on the Live tab: above +10% at idle that drops at higher RPM points to a vacuum leak.",
+   "fix": "Clean the MAF sensor with MAF cleaner, then check all vacuum hoses and the PCV valve. Watch the long-term fuel trim on the Sensors tab: above +10% at idle that drops at higher RPM points to a vacuum leak.",
    "note": "On the 3MZ-FE V6, the PCV hose under the throttle body and the intake plenum gasket are common lean-leak spots. P0171 and P0174 together usually mean one shared cause (MAF, PCV, fuel pressure)."
   },
   "P0174": {
@@ -310,7 +310,7 @@
     "Exhaust leak",
     "Engine running rich or misfiring for a long time"
    ],
-   "fix": "Fix any misfire or fuel-trim problem first. Check the rear O2 sensor voltage on the Live tab: a healthy cat gives a steady 0.6–0.8 V, a worn one makes it switch rapidly like the front sensor.",
+   "fix": "Fix any misfire or fuel-trim problem first. Check the rear O2 sensor voltage on the Sensors tab: a healthy cat gives a steady 0.6–0.8 V, a worn one makes it switch rapidly like the front sensor.",
    "note": "Bank 1 is the rear manifold catalyst on the Kluger V6."
   },
   "P0430": {

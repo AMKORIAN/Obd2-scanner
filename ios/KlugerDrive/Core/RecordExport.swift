@@ -17,6 +17,9 @@ enum RecordExport {
     static func number(_ v: Double, _ dp: Int) -> String { String(format: "%.\(dp)f", v) }
     private static func table(_ rows: [[String]]) -> String { rows.map { $0.map(field).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n" }
 
+    /// The unit in brackets, unless the name already ends with it.
+    static func titled(_ name: String, _ unit: String) -> String { unit.isEmpty || name.hasSuffix("(\(unit))") ? name : "\(name) (\(unit))" }
+
     /// Every signal in the order the car lists them, ending with any the table doesn't know.
     static func signals(in keys: Set<String>) -> [(key: String, name: String, unit: String, decimals: Int, category: String)] {
         let known = PIDTable.definitions.values.sorted { $0.pid < $1.pid }.flatMap(\.signals).filter { keys.contains($0.key) }
@@ -32,7 +35,7 @@ enum RecordExport {
         let cols = signals(in: Set(lines.flatMap { Array(($0.n ?? [:]).keys) + Array(($0.s ?? [:]).keys) }))
         let start = lines.first?.t ?? 0
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
-        var out = [(["Time", "Seconds"] + cols.map { $0.unit.isEmpty ? $0.name : "\($0.name) (\($0.unit))" } + (location ? ["Latitude", "Longitude"] : []) + ["Event"]).map(field).joined(separator: ",")]
+        var out = [(["Time", "Seconds"] + cols.map { titled($0.name, $0.unit) } + (location ? ["Latitude", "Longitude"] : []) + ["Event"]).map(field).joined(separator: ",")]
         for l in lines where l.n?.isEmpty == false || l.s?.isEmpty == false || l.event != nil {
             var row = [f.string(from: Date(timeIntervalSince1970: l.t)), number(l.t - start, 1)]
             for c in cols { row.append(l.n?[c.key].map { number($0, max(1, c.decimals)) } ?? l.s?[c.key] ?? "") }
@@ -46,7 +49,7 @@ enum RecordExport {
     static func summary(_ list: [Recording]) -> String {
         let cols = signals(in: Set(list.flatMap(\.stats.keys)))
         var rows = [["Start", "End", "Session", "Distance (km)", "Fuel used (L)", "L/100 km", "Engine running (min)", "Drive score", "Health score", "Codes seen", "Demo"]
-                    + cols.flatMap { c in ["lowest", "average", "highest"].map { "\(c.name) \($0)\(c.unit.isEmpty ? "" : " (\(c.unit))")" } }]
+                    + cols.flatMap { c in ["lowest", "average", "highest"].map { "\(titled(c.name, c.unit)) \($0)" } }]
         for r in list {
             var row = [stamp(r.start, "yyyy-MM-dd HH:mm"), stamp(r.end, "yyyy-MM-dd HH:mm"), r.title, number(r.km, 1), r.trip.map { number($0.litres, 2) } ?? "", r.trip?.economy.map { number($0, 1) } ?? "", number(r.engineSeconds / 60, 1)]
             row += [r.km > 0.2 ? r.trip.map { "\($0.score)" } ?? "" : "", r.health.map { "\($0.score)" } ?? "", r.seen.joined(separator: " "), r.car.demo ? "yes" : ""]
@@ -72,6 +75,7 @@ enum RecordExport {
 
     // MARK: The report
 
+    private static func sentences(_ s: String...) -> String { s.filter { !$0.isEmpty }.map { ".!?".contains($0.last!) ? $0 : $0 + "." }.joined(separator: " ") }
     private static func safe(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
 
     /// A readable report, turned into a PDF by the app.
@@ -103,7 +107,7 @@ enum RecordExport {
 
     private static func section(_ r: Recording) -> String {
         var h = "<h2>\(stamp(r.start, "EEEE d MMMM yyyy, h:mm a"))\(r.car.demo ? " (demo car)" : "")</h2>"
-        var facts = [r.title, "\(Int((r.duration / 60).rounded(.up))) min"]
+        var facts = [r.title, r.duration < 60 ? "under a minute" : "\(Int((r.duration / 60).rounded())) min"]
         if r.km > 0.2, let e = r.trip?.economy { facts.append("\(number(e, 1)) L/100 km") }
         if let s = r.health { facts.append("health \(s.score) out of 100") }
         h += "<p>\(safe(facts.joined(separator: ", "))).</p>"
@@ -114,7 +118,7 @@ enum RecordExport {
             h += "<h3>Check-engine light and self-checks</h3><p>Light \(m.engineLight ? "on" : "off"). \(open.isEmpty ? "All self-checks complete." : "Not finished: \(safe(open.joined(separator: ", "))).")</p>"
         }
         let f = (r.health?.findings ?? []).filter { $0.level != .ok }
-        if !f.isEmpty { h += "<h3>What stood out</h3>" + f.map { "<p>\(safe($0.title)). <span class=\"dim\">\(safe($0.detail)) \(safe($0.advice))</span></p>" }.joined() }
+        if !f.isEmpty { h += "<h3>What stood out</h3>" + f.map { "<p>\(safe($0.title)). <span class=\"dim\">\(safe(sentences($0.detail, $0.advice)))</span></p>" }.joined() }
         let cols = signals(in: Set(r.stats.keys))
         if !cols.isEmpty {
             h += "<h3>Sensors</h3><table><tr><th>Reading</th><th class=\"n\">Lowest</th><th class=\"n\">Average</th><th class=\"n\">Highest</th><th class=\"n\">Last</th><th>Unit</th></tr>"

@@ -361,7 +361,7 @@ struct SettingsView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
                             if app.obd.isDemo { PillButton("Leave demo") { app.obd.disconnect(); app.music.endDemo() } } else { PillButton("Demo car", "play.fill") { app.obd.startDemo(); app.music.useDemo() } }
-                            if app.obd.hasRememberedAdapter { PillButton("Forget adapter") { app.obd.forgetAdapter() } }
+                            if app.obd.hasRememberedAdapter { PillButton("Choose a different adapter") { app.openCar(.gauges); app.obd.chooseAnother() }; PillButton("Forget adapter") { app.obd.forgetAdapter() } }
                             ShareLink(item: app.obd.fullLog) { ButtonFace(title: "Share connection log", symbol: "square.and.arrow.up") }
                         }
                     }
