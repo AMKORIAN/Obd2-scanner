@@ -8,6 +8,8 @@ struct Trip: Codable, Identifiable, Hashable {
     var summary: TripSummary, samples: [TripSample], events: [TripEvent], demo: Bool
     /// True for a drive that was cut off and picked up at the next launch.
     var recovered: Bool?
+    /// How the engine looked over this trip. Missing on older trips and on demo drives.
+    var health: TripHealth?
     var path: [CLLocationCoordinate2D] { samples.compactMap { s in s.lat.flatMap { la in s.lon.map { .init(latitude: la, longitude: $0) } } } }
 
     var csv: String {
@@ -44,6 +46,18 @@ struct Trip: Codable, Identifiable, Hashable {
         recover()
     }
 
+    /// Real trips with a health record, oldest first.
+    var healthPoints: [HealthPoint] {
+        #if DEBUG
+        if let p = pretend { return p }
+        #endif
+        return trips.reversed().compactMap { t in t.demo ? nil : t.health.map { HealthPoint(id: t.id, date: t.summary.start, km: t.summary.km, health: $0) } }
+    }
+    #if DEBUG
+    /// Made-up history for the automated screenshots. Never saved.
+    var pretend: [HealthPoint]?
+    #endif
+
     private func recover() {
         guard let d = try? Data(contentsOf: draft) else { return }
         if var t = try? JSONDecoder().decode(Trip.self, from: d), t.summary.km > Self.minimumKm, !trips.contains(where: { $0.id == t.id }) {
@@ -57,8 +71,8 @@ struct Trip: Codable, Identifiable, Hashable {
     func begin() { samples = []; events = []; active = true; current = UUID() }
 
     /// Writes the drive so far. Called about once a minute and when the app leaves the screen.
-    func checkpoint(_ s: TripSummary, demo: Bool) {
-        guard active, s.km > Self.minimumKm, let d = try? JSONEncoder().encode(Trip(id: current, summary: s, samples: samples, events: events, demo: demo)) else { return }
+    func checkpoint(_ s: TripSummary, demo: Bool, health: TripHealth? = nil) {
+        guard active, s.km > Self.minimumKm, let d = try? JSONEncoder().encode(Trip(id: current, summary: s, samples: samples, events: events, demo: demo, health: health)) else { return }
         try? d.write(to: draft, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
@@ -75,11 +89,11 @@ struct Trip: Codable, Identifiable, Hashable {
         events.append(TripEvent(t: Date().timeIntervalSince1970, type: e, lat: l?.latitude, lon: l?.longitude))
     }
 
-    func finish(_ s: TripSummary, demo: Bool) {
+    func finish(_ s: TripSummary, demo: Bool, health: TripHealth? = nil) {
         guard active else { return }
         active = false
         guard s.km > Self.minimumKm else { try? FileManager.default.removeItem(at: draft); return }
-        let t = Trip(id: current, summary: s, samples: samples, events: events, demo: demo)
+        let t = Trip(id: current, summary: s, samples: samples, events: events, demo: demo, health: health)
         trips.insert(t, at: 0)
         // The draft goes only once the real file is safely there.
         if write(t) { try? FileManager.default.removeItem(at: draft) } else { checkpoint(t) }

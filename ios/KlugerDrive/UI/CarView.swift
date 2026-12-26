@@ -28,7 +28,7 @@ struct CarView: View {
         VStack(spacing: 9) {
             TabPills(items: CarTab.allCases.map { ($0, $0.rawValue) }, selection: $app.carTab)
             Group {
-                if !app.obd.isLive && app.carTab != .service { ConnectView() } else {
+                if !app.obd.isLive, app.carTab == .health, !app.trips.healthPoints.isEmpty { PastHealth() } else if !app.obd.isLive && app.carTab != .service { ConnectView() } else {
                     switch app.carTab { case .gauges: GaugesTab(); case .health: HealthTab(); case .codes: CodesTab(); case .sensors: SensorsTab(); case .service: ServiceTab() }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -121,9 +121,29 @@ struct HealthTab: View {
                             }.font(.system(size: 14))
                         }
                     }
+                    Rectangle().fill(c.line).frame(height: 1)
+                    HealthHistoryView(points: app.trips.healthPoints)
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }.panel()
         }
+    }
+}
+
+/// Health when the car isn't connected: only what past trips recorded.
+struct PastHealth: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var c
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text(app.obd.state == .off ? "The car isn't connected. These are past trips." : app.obd.statusText).font(.system(size: 15)).foregroundStyle(c.dim)
+                    Spacer()
+                    if app.obd.state == .off { PillButton("Connect", filled: true) { app.obd.connect() } }
+                }
+                HealthHistoryView(points: app.trips.healthPoints)
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        }.panel()
     }
 }
 

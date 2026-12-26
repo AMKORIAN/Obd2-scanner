@@ -113,6 +113,13 @@ import SwiftUI
         note(TripStore(folder: dir).trips.count == 2, "a finished trip leaves nothing to recover")
         let four = TripStore(folder: dir); s.km = 0.1; four.begin(); four.checkpoint(s, demo: false)
         note(TripStore(folder: dir).trips.count == 2, "a trip under 0.2 km isn't recovered")
+        // Files written before health was recorded must still open.
+        let old = #"{"id":"6F0E3C1A-0000-4000-8000-000000000001","summary":{"start":700000000,"end":700000600,"km":5,"litres":0.6,"movingSeconds":500,"idleSeconds":100,"ecoSeconds":300,"maxSpeed":80,"maxRPM":3000,"counts":{}},"samples":[],"events":[],"demo":false}"#
+        try? Data(old.utf8).write(to: dir.appending(path: "old.json"))
+        let aged = TripStore(folder: dir)
+        note(aged.trips.count == 3 && aged.trips.contains { $0.summary.km == 5 && $0.health == nil }, "trips from older versions still open")
+        let five = TripStore(folder: dir); s.km = 6; five.begin(); five.finish(s, demo: false, health: TripHealth(score: 88, systems: ["Cooling": 100], confidence: 1, trim1: 4, trim2: 1, volts: 14, stored: ["P0171"], pending: []))
+        note(TripStore(folder: dir).healthPoints.map(\.health.score) == [88], "health is kept with a trip")
         try? FileManager.default.removeItem(at: dir)
 
         // Two reasons to keep location running: neither may switch the other off.

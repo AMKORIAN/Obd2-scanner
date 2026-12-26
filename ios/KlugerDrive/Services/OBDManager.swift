@@ -44,6 +44,10 @@ struct CarAlert: Identifiable, Equatable {
     @ObservationIgnored private var scan: Task<Void, Never>?
     @ObservationIgnored private var drive = DriveAnalyzer()
     @ObservationIgnored private var healthModel = HealthAnalyzer()
+    /// The same checks, but started afresh for each trip, so one drive never colours another's record.
+    @ObservationIgnored private var tripHealth = HealthAnalyzer()
+    @ObservationIgnored private var tripFrom = Date()
+    @ObservationIgnored private var lastAutoScan = Date.distantPast
     @ObservationIgnored private var alerted: [String: Date] = [:]
     @ObservationIgnored private var engineOffSince: Date?
     @ObservationIgnored private var lastLitres = 0.0
@@ -163,7 +167,9 @@ struct CarAlert: Identifiable, Equatable {
             for p in PIDTable.staticPIDs where supported.contains(p) { if let d = try await e.query(1, p).first { PIDTable.decode(p, d, into: &r) } }
             try Task.checkCancellation()
             readings = r
-            drive = DriveAnalyzer(); healthModel = HealthAnalyzer(); trip = TripSummary(); lastLitres = 0; engineOffSince = nil
+            faults = FaultState(); health = nil; codeError = nil
+            tripFrom = Date()
+            drive = DriveAnalyzer(); healthModel = HealthAnalyzer(); tripHealth = HealthAnalyzer(); trip = TripSummary(); lastLitres = 0; engineOffSince = nil
             trips.begin()
             state = .live
             await scanCodes()
@@ -205,7 +211,10 @@ struct CarAlert: Identifiable, Equatable {
     }
 
     /// Saves the drive so far, so a crash can't lose it.
-    func checkpoint() { lastSave = Date(); if isLive { trips.checkpoint(drive.trip, demo: isDemo) } }
+    func checkpoint() { lastSave = Date(); if isLive { trips.checkpoint(drive.trip, demo: isDemo, health: healthRecord) } }
+
+    /// Codes only count if they were read during this trip.
+    private var healthRecord: TripHealth? { isDemo ? nil : tripHealth.snapshot((faults.scannedAt ?? .distantPast) >= tripFrom ? faults : FaultState()) }
 
     private func dropped() {
         guard !userStopped else { return }
@@ -280,6 +289,8 @@ struct CarAlert: Identifiable, Equatable {
         let now = Date(), t = now.timeIntervalSince1970
         drive.speedLimit = settings.speedLimit
         healthModel.ingest(readings, at: t)
+        tripHealth.ingest(readings, at: t)
+        rescanIfNeeded()
         for o in drive.ingest(readings, at: t) {
             switch o {
             case .event(let e):
@@ -314,7 +325,20 @@ struct CarAlert: Identifiable, Equatable {
         } else { engineOffSince = nil; engineTurning() }
     }
 
-    private func finishTrip() { trips.finish(drive.trip, demo: isDemo); drive = DriveAnalyzer(); trip = TripSummary() }
+    /// Call this before anything is cleared: the health record is made from the readings and codes still here.
+    private func finishTrip() {
+        trips.finish(drive.trip, demo: isDemo, health: healthRecord)
+        drive = DriveAnalyzer(); tripHealth = HealthAnalyzer(); trip = TripSummary(); tripFrom = Date()
+    }
+
+    /// Codes are read when the car connects. A new trip on the same connection, or a long one, reads them again.
+    private func rescanIfNeeded() {
+        guard tripRunning, !isScanningCodes, Date().timeIntervalSince(lastAutoScan) > 60 else { return }
+        let last = faults.scannedAt ?? .distantPast
+        guard last < tripFrom || Date().timeIntervalSince(last) > 900 else { return }
+        lastAutoScan = Date()
+        Task { await scanCodes() }
+    }
 
     private func show(_ title: String, _ detail: String, _ symbol: String, _ critical: Bool, key: String, every: Double = 5) {
         if let l = alerted[key], Date().timeIntervalSince(l) < every { return }

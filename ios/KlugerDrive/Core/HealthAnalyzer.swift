@@ -22,7 +22,10 @@ struct FaultState {
 struct HealthAnalyzer {
     private struct Series {
         var values: [Double] = []; let cap: Int
-        mutating func add(_ v: Double) { values.append(v); if values.count > cap { values.removeFirst(cap / 10) } }
+        /// Over everything added, not only the recent values kept above.
+        var sum = 0.0, n = 0
+        var average: Double { sum / Double(max(1, n)) }
+        mutating func add(_ v: Double) { sum += v; n += 1; values.append(v); if values.count > cap { values.removeFirst(cap / 10) } }
         var count: Int { values.count }
         var mean: Double { values.isEmpty ? .nan : values.reduce(0, +) / Double(values.count) }
         var deviation: Double {
@@ -70,6 +73,14 @@ struct HealthAnalyzer {
             if let o = v["o2v1"] { rearO2[0].add(o) }
             if let o = v["o2v5"] { rearO2[1].add(o) }
         }
+    }
+
+    /// What's worth keeping with a trip. Averages need a fair number of warm readings behind them.
+    func snapshot(_ faults: FaultState) -> TripHealth? {
+        guard running > 30 else { return nil }
+        let r = evaluate(faults), read = faults.scannedAt != nil
+        return TripHealth(score: r.score, systems: r.scores, confidence: r.confidence, trim1: trims[0].n >= 40 ? trims[0].average : nil, trim2: trims[1].n >= 40 ? trims[1].average : nil,
+                          volts: volts.n >= 20 ? volts.average : nil, stored: read ? faults.stored : nil, pending: read ? faults.pending : nil)
     }
 
     func evaluate(_ faults: FaultState) -> HealthReport {

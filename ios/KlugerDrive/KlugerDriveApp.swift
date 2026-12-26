@@ -31,6 +31,12 @@ import SwiftUI
         if let s = value("-screen").flatMap(Screen.init) { app.booting = false; app.screen = s }
         if let t = value("-tab") { app.carTab = CarTab.allCases.first { $0.rawValue.lowercased() == t } ?? .gauges }
         if let t = value("-tab").flatMap({ v in FuelTab.allCases.first { $0.rawValue.lowercased() == v } }) { app.fuelTab = t }
+        if a.contains("-history") {
+            app.trips.pretend = (0..<14).map { i in
+                let x = Double(i), wobble = sin(x * 2.3)
+                return HealthPoint(id: UUID(), date: Date().addingTimeInterval((x - 14) * 86_400 * 2.5), km: 9, health: TripHealth(score: 91 - i + Int(wobble * 2), systems: [:], confidence: 1, trim1: 1.5 + x * 0.65 + wobble * 0.6, trim2: 1.2 + wobble * 0.7, volts: 14.1 + wobble * 0.05, stored: i > 9 ? ["P0171"] : [], pending: []))
+            }
+        }
         if a.contains("-receipt") {
             Task {
                 try? await Task.sleep(for: .seconds(3))

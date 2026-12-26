@@ -38,6 +38,30 @@ for (s, want) in cases { let got = VoiceCommand.parse(s); check(got == want, "â€
 
 check(ParkingRule.usable(age: 29, accuracy: 12) && !ParkingRule.usable(age: 31, accuracy: 12) && !ParkingRule.usable(age: 2, accuracy: 150) && !ParkingRule.usable(age: 2, accuracy: -1), "parking needs a recent, accurate position")
 
+// Health over many trips.
+func point(_ day: Int, _ t1: Double?, _ v: Double? = 14.1, score: Int = 90, km: Double = 10, sure: Double = 1, codes: [String]? = []) -> HealthPoint {
+    HealthPoint(id: UUID(), date: Date(timeIntervalSince1970: Double(day) * 86_400), km: km, health: TripHealth(score: score, systems: [:], confidence: sure, trim1: t1, trim2: 1, volts: v, stored: codes, pending: []))
+}
+let leaning = [1.0, 1.9, 2.6, 4.1, 4.8, 6.2, 6.9, 8.0].enumerated().map { point($0.offset, $0.element) }
+check(HealthHistory.notes(leaning).first?.text == "Bank 1 has been getting leaner over your last 8 trips (from about +1% to +8%).", "leaner note: \(HealthHistory.notes(leaning).first?.text ?? "none")")
+check(HealthHistory.notes(leaning.reversed()) == HealthHistory.notes(leaning), "notes go by date")
+check(HealthHistory.notes(Array(leaning.prefix(4))).isEmpty, "four trips are too few for a trend")
+check(HealthHistory.notes(leaning.map { point(Int($0.date.timeIntervalSince1970 / 86_400), $0.health.trim1, km: 1) }).isEmpty && HealthHistory.notes(leaning.map { point(Int($0.date.timeIntervalSince1970 / 86_400), $0.health.trim1, sure: 0.5) }).isEmpty, "short or incomplete trips don't count")
+check(HealthHistory.notes([2.0, 7, 1, 8, 2, 7, 1, 8].enumerated().map { point($0.offset, $0.element) }).map(\.tone) == [.steady], "scattered values aren't a trend")
+check(HealthHistory.notes([9.0, 8, 6, 5, 4, 3].enumerated().map { point($0.offset, $0.element) }).first?.tone == .better, "moving back to normal is good news")
+check(HealthHistory.notes([14.2, 14, 13.8, 13.6, 13.4, 13.1].enumerated().map { point($0.offset, 1, $0.element) }).contains { $0.text.hasPrefix("Charging voltage has been dropping over your last 6 trips") && $0.tone == .worse }, "charging voltage note")
+check(HealthHistory.notes((0..<6).map { point($0, 1, codes: $0 > 2 ? ["P0171"] : []) }).contains { $0.text == "P0171 was there on 3 of your last 6 trips." }, "repeating code note")
+do {
+    var h = HealthAnalyzer(), v = Readings()
+    v.numbers = ["speed": 60, "rpm": 2000, "coolant": 90, "load": 30, "stft1": 2, "ltft1": 4, "stft2": 0, "ltft2": -1, "volts": 14]; v.texts["fuelsys"] = "Closed loop"
+    for i in 0..<3000 { h.ingest(v, at: Double(i)) }
+    v.numbers["ltft1"] = 10; for i in 3000..<6000 { h.ingest(v, at: Double(i)) }
+    let s = h.snapshot(FaultState())
+    check(s.map { abs($0.trim1! - 9) < 0.1 && $0.trim2 == -1 && $0.volts == 14 && $0.stored == nil } == true, "averages cover the whole trip: \(s?.trim1 ?? 0)")
+    var f = FaultState(); f.stored = ["P0171"]; f.scannedAt = Date()
+    check(h.snapshot(f)?.stored == ["P0171"] && HealthAnalyzer().snapshot(f) == nil, "codes are kept with the trip, and an empty trip records nothing")
+}
+
 // Fuel: receipts laid out the way the big chains print them.
 let syd = TimeZone(identifier: "Australia/Sydney")!
 let today = FuelCheck.formatter("yyyy-MM-dd HH:mm").date(from: "2026-12-26 18:00")!
