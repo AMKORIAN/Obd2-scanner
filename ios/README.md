@@ -3,10 +3,10 @@
 A CarPlay-style iPhone app for a 2006 Toyota Kluger 3.3 V6, with Apple Maps and the Pulse OBD scanner built in. Runs on iOS 17 or later, in either orientation.
 
 ## Install
-1. On the Mac, install Xcode from the App Store and open `KlugerDrive.xcodeproj`.
+1. On the Mac, install Xcode from the App Store. Open it once, accept the licence and tick **iOS** if it offers a list of platforms. Then open `KlugerDrive.xcodeproj`.
 2. In Xcode > Settings > Accounts, add your Apple Account.
 3. Click **KlugerDrive** at the top of the file list, then **Signing & Capabilities**, and choose your name as the Team. If Xcode says the bundle identifier is taken, change it to something unique.
-4. Plug in the iPhone, trust the Mac, and turn on **Settings > Privacy & Security > Developer Mode** on the phone.
+4. Plug in the iPhone, trust the Mac, and turn on **Settings > Privacy & Security > Developer Mode** on the phone. The switch appears after Xcode has seen the phone.
 5. Choose the iPhone at the top of Xcode and press the play button.
 6. The first time, allow yourself on the phone under **Settings > General > VPN & Device Management**.
 
