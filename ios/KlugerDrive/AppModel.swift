@@ -302,6 +302,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     private func fuelReply() async -> String {
         guard await obd.fresh(pid: 0x2F, key: "fuelLevel") else {
+            if obd.isLive, await obd.fresh(wait: 1) { return demoNote + "I'm still reading the fuel level. Ask me again in a moment." }
             // The tank is worked out from the last fill-up and the driving since, so it's still a fair guess.
             guard let l = settings.tankLitres else { return notConnected }
             return notConnected + " Going by your last fill-up, there's an estimated \(Int(l / Kluger.tankLitres * 100)) percent, or roughly \(Int(l / max(6, settings.economy) * 100)) kilometres."

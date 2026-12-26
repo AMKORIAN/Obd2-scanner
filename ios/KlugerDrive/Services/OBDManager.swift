@@ -190,7 +190,8 @@ struct CarAlert: Identifiable, Equatable {
             supported = try await e.supported()
             vin = await e.info(2)
             var r = Readings()
-            for p in PIDTable.staticPIDs where supported.contains(p) { if let d = try await e.query(1, p).first { PIDTable.decode(p, d, into: &r) } }
+            // The fuel level changes slowly and its turn comes round late, so it's read once here too.
+            for p in PIDTable.staticPIDs.union([0x2F]) where supported.contains(p) { if let d = try await e.query(1, p).first { PIDTable.decode(p, d, into: &r) } }
             try Task.checkCancellation()
             readings = r
             faults = FaultState(); health = nil; codeError = nil

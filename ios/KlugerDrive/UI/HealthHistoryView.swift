@@ -19,9 +19,9 @@ struct HealthHistoryView: View {
             }
             if good.count >= 2 {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 18, alignment: .top)], alignment: .leading, spacing: 18) {
-                    TrendChart(title: "Health score", points: good, unit: "", decimals: 0, lines: [.init(name: "Score", color: c.accent, value: { Double($0.score) })])
-                    TrendChart(title: "Fuel correction", points: good, unit: "%", decimals: 1, lines: [.init(name: "Bank 1", color: c.accent, value: \.trim1), .init(name: "Bank 2", color: Color(hex: c.night ? 0xD9822B : 0xD9730D), value: \.trim2)], zero: true)
-                    TrendChart(title: "Charging", points: good, unit: " V", decimals: 1, lines: [.init(name: "Volts", color: c.accent, value: \.volts)])
+                    TrendChart(title: "Health score", points: good, unit: "", decimals: 0, lines: [.init(name: "Score", color: c.accent, value: { Double($0.score) })], span: 20)
+                    TrendChart(title: "Fuel correction", points: good, unit: "%", decimals: 1, lines: [.init(name: "Bank 1", color: c.accent, value: \.trim1), .init(name: "Bank 2", color: Color(hex: c.night ? 0xD9822B : 0xD9730D), value: \.trim2)], zero: true, span: 10)
+                    TrendChart(title: "Charging", points: good, unit: " V", decimals: 1, lines: [.init(name: "Volts", color: c.accent, value: \.volts)], span: 1.5)
                 }
                 Text("Short trips and ones with a cold engine are left out, and so are demo drives. Fuel correction above zero means the computer is adding fuel because the mix is lean.").font(.system(size: 13)).foregroundStyle(c.dim)
             }
@@ -36,6 +36,8 @@ private struct TrendChart: View {
     @Environment(\.palette) private var c
     let title: String, points: [HealthPoint], unit: String, decimals: Int, lines: [Line]
     var zero = false
+    /// The least the scale covers, so ordinary wobble doesn't look like a problem.
+    var span = 0.0
     @State private var touched: Int?
 
     var body: some View {
@@ -67,7 +69,7 @@ private struct TrendChart: View {
                 .chartXSelection(value: $touched)
                 .chartXAxis(.hidden)
                 .chartXScale(domain: 0...max(1, points.count - 1), range: .plotDimension(padding: 6))
-                .chartYScale(domain: .automatic(includesZero: zero))
+                .chartYScale(domain: scale(dots.map(\.y)))
                 .chartYAxis {
                     AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { v in
                         AxisGridLine(stroke: .init(lineWidth: 1)).foregroundStyle(c.line)
@@ -78,6 +80,12 @@ private struct TrendChart: View {
                 .accessibilityLabel(title + " by trip")
             }
         }
+    }
+    private func scale(_ ys: [Double]) -> ClosedRange<Double> {
+        let all = zero ? ys + [0] : ys
+        guard let lo = all.min(), let hi = all.max() else { return 0...1 }
+        let half = max(hi - lo, span) / 2 * 1.1, mid = (lo + hi) / 2
+        return (mid - half)...(mid + half)
     }
     private func color(_ n: String) -> Color { lines.first { $0.name == n }?.color ?? c.accent }
 }
