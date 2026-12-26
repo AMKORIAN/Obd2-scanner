@@ -341,6 +341,14 @@ struct SettingsView: View {
                     Picker("Fuel", selection: $s.fuelKind) { ForEach(FuelKind.allCases) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
                     HStack { Text("Petrol prices"); Spacer(); if app.fuel.hasKey { PillButton("Remove key") { app.fuel.forgetKey() } } else { PillButton("Set up") { app.fuelTab = .prices; app.open(.fuel) } } }.frame(minHeight: 44)
                 }
+                section("Open automatically") {
+                    Text("Your iPhone can open Kluger Drive by itself when it joins the car's Bluetooth audio, \(ConnectRule.carAudio). Set it up once in Apple's Shortcuts app:").foregroundStyle(c.dim)
+                    ForEach(Array(["Tap Automation, then +", "Choose Bluetooth", "Pick \(ConnectRule.carAudio) as the device", "Tick Is Connected", "Choose Run Immediately, then Next", "Add the action Open App", "Pick Kluger Drive, then Done"].enumerated()), id: \.offset) { i, t in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) { Text("\(i + 1)").monospacedDigit().foregroundStyle(c.dim).frame(width: 18, alignment: .trailing); Text(t) }.frame(minHeight: 30)
+                    }
+                    Text("The iPhone may need to be unlocked for the app to open.").foregroundStyle(c.dim)
+                    if let u = URL(string: "shortcuts://") { PillButton("Open Shortcuts", "arrow.up.right") { UIApplication.shared.open(u) } }
+                }
                 section("Siri") {
                     Text("Say “Hey Siri”, then one of these:").foregroundStyle(c.dim)
                     ForEach(["How's my Kluger", "Kluger fuel range", "Take me home with Kluger", "Find petrol with Kluger", "Where did I park my Kluger"], id: \.self) { Text("“\($0)”").frame(minHeight: 30) }

@@ -32,6 +32,8 @@ struct FoundAdapter: Identifiable { let id: UUID, name: String, rssi: Int, likel
     private var attempt = 0
     private var ready = false
     var target: UUID?
+    /// Set when the chosen device turned out to be the car's Bluetooth audio.
+    var wrongDevice = false
 
     private func powerOn() async throws {
         if central == nil { central = CBCentralManager(delegate: self, queue: .main) }
@@ -66,6 +68,7 @@ struct FoundAdapter: Identifiable { let id: UUID, name: String, rssi: Int, likel
         guard let p = peers[target]?.0 ?? central?.retrievePeripherals(withIdentifiers: [target]).first else {
             throw OBDError("That adapter isn't in range.")
         }
+        guard !ConnectRule.isCarAudio(p.name) else { wrongDevice = true; throw OBDError("\(ConnectRule.carAudio) is the car's Bluetooth audio, not the OBD adapter.") }
         stopScan()
         finish(CancellationError())
         peripheral = p
@@ -127,7 +130,7 @@ struct FoundAdapter: Identifiable { let id: UUID, name: String, rssi: Int, likel
     }
 
     func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral, advertisementData ad: [String: Any], rssi: NSNumber) {
-        guard let n = ad[CBAdvertisementDataLocalNameKey] as? String ?? p.name, !n.isEmpty else { return }
+        guard let n = ad[CBAdvertisementDataLocalNameKey] as? String ?? p.name, !n.isEmpty, !ConnectRule.isCarAudio(n), !ConnectRule.isCarAudio(p.name) else { return }
         let likely = Self.likelyNames.contains { n.lowercased().contains($0) }
         peers[p.identifier] = (p, FoundAdapter(id: p.identifier, name: n, rssi: rssi.intValue, likely: likely))
         onFound?(peers.values.map(\.1).sorted { ($0.likely ? 1 : 0, $0.rssi) > ($1.likely ? 1 : 0, $1.rssi) })

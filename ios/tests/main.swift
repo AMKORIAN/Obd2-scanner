@@ -93,6 +93,11 @@ do {
     check(h.update(hot: false, at: at(68)) && !h.calm, "normal after half a minute cooler")
 }
 
+// Connecting by itself.
+func starts(automatic: Bool = true, remembered: Bool = true, onPurpose: Bool = false, demo: Bool = false, busy: Bool = false) -> Bool { ConnectRule.shouldStart(automatic: automatic, remembered: remembered, onPurpose: onPurpose, demo: demo, busy: busy) }
+check(starts() && !starts(automatic: false) && !starts(remembered: false) && !starts(onPurpose: true) && !starts(demo: true) && !starts(busy: true), "connects by itself only when it should")
+check(ConnectRule.isCarAudio("207FM") && ConnectRule.isCarAudio(" 207 fm") && !ConnectRule.isCarAudio("IOS-Vlink") && !ConnectRule.isCarAudio(nil), "the car's Bluetooth audio is never the adapter")
+
 // Fuel: receipts laid out the way the big chains print them.
 let syd = TimeZone(identifier: "Australia/Sydney")!
 let today = FuelCheck.formatter("yyyy-MM-dd HH:mm").date(from: "2026-12-26 18:00")!

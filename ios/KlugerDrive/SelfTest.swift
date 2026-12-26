@@ -161,7 +161,16 @@ import SwiftUI
         app.settings.paint = .blue; note(Settings().paint == .blue, "settings are kept"); app.settings.paint = .silver
         note(obd.value("speed") == nil, "no old readings after disconnecting")
         for q in [VoiceCommand.engine, .fuel] { let a = await app.siri(q); note(a.hasPrefix("I'm not connected to the car."), "Siri while not connected: \(a)") }
-        obd.startDemo(); note(await until(30) { obd.isLive }, "connects again")
+        // The simulator has no Bluetooth, so this only shows that it tries, and when it doesn't.
+        let kept = UserDefaults.standard.string(forKey: "adapter"), auto = app.settings.autoConnect
+        UserDefaults.standard.set(UUID().uuidString, forKey: "adapter")
+        app.settings.autoConnect = false; app.resumed(); note(obd.state == .off, "stays off when Connect automatically is off")
+        app.settings.autoConnect = true; app.resumed(); note(obd.state == .connecting("Connecting"), "leaving the demo isn't disconnecting on purpose, so it connects at once")
+        note(await until(30) { if case .waiting = obd.state { true } else { false } }, "waits quietly when the adapter isn't there: \(obd.statusText)")
+        app.resumed(); note(obd.state == .connecting("Connecting"), "coming back skips the wait")
+        obd.disconnect(); app.resumed(); note(obd.state == .off && UserDefaults.standard.bool(forKey: "stayDisconnected"), "stays off after disconnecting on purpose")
+        UserDefaults.standard.set(kept, forKey: "adapter"); app.settings.autoConnect = auto
+        obd.startDemo(); app.resumed(); note(await until(30) { obd.isLive }, "connects again")
         for q in [VoiceCommand.engine, .fuel] { let a = await app.siri(q); note(a.hasPrefix("This is the demo car. "), "Siri with the demo car: \(a)") }
         lines.append("DONE"); note(true, "finished")
     }

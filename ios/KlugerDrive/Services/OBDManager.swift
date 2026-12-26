@@ -55,7 +55,8 @@ struct CarAlert: Identifiable, Equatable {
     @ObservationIgnored private var alerted: [String: Date] = [:]
     @ObservationIgnored private var engineOffSince: Date?
     @ObservationIgnored private var lastLitres = 0.0
-    @ObservationIgnored private var userStopped = false
+    /// The driver disconnected on purpose. Kept until they tap Connect, even if the app is closed in between.
+    @ObservationIgnored private var userStopped = UserDefaults.standard.bool(forKey: "stayDisconnected") { didSet { UserDefaults.standard.set(userStopped, forKey: "stayDisconnected") } }
 
     init(settings: Settings, trips: TripStore) { self.settings = settings; self.trips = trips }
 
@@ -127,8 +128,14 @@ struct CarAlert: Identifiable, Equatable {
     }
     var fullLog: String { (log + ["", "Adapter commands:"] + (elm?.log ?? []).map { "\($0.0) → \($0.1.replacingOccurrences(of: "\n", with: " / "))" }).joined(separator: "\n") }
 
-    /// Called at launch. Only reconnects to an adapter that was used before.
-    func resume() { if settings.autoConnect, let id = remembered, state == .off, !userStopped { ble.target = id; open(ble, demo: false) } }
+    /// Called whenever the app opens or comes back to the front: goes straight for the adapter used before.
+    /// Leaves a connection that's live or under way alone.
+    func resume() {
+        let busy = switch state { case .off, .waiting, .failed: false; case .scanning, .connecting, .live: true }
+        guard ConnectRule.shouldStart(automatic: settings.autoConnect, remembered: remembered != nil, onPurpose: userStopped, demo: isDemo, busy: busy) else { return }
+        ble.target = remembered
+        open(ble, demo: false)
+    }
 
     func connect() {
         userStopped = false
@@ -145,9 +152,10 @@ struct CarAlert: Identifiable, Equatable {
     func pick(_ a: FoundAdapter) { ble.target = a.id; open(ble, demo: false) }
     func forgetAdapter() { remembered = nil; disconnect() }
     func chooseAnother() { remembered = nil; connect() }
-    func startDemo() { userStopped = false; stop(silent: true); open(SimTransport(), demo: true) }
+    func startDemo() { stop(silent: true); open(SimTransport(), demo: true) }
 
-    func disconnect() { userStopped = true; stop(silent: false) }
+    /// Leaving the demo car doesn't count as disconnecting from the real one.
+    func disconnect() { if !isDemo { userStopped = true }; stop(silent: false) }
 
     private func stop(silent: Bool) {
         retry?.cancel(); poll?.cancel(); scan?.cancel()
@@ -197,6 +205,7 @@ struct CarAlert: Identifiable, Equatable {
             note(error.localizedDescription)
             elm?.close(); elm = nil
             t.onDisconnect = nil; t.disconnect()
+            if ble.wrongDevice { ble.wrongDevice = false; ble.target = nil; remembered = nil }
             finishTrip()
             lostCar()
             state = isDemo || remembered == nil ? .failed(error.localizedDescription) : .waiting(error.localizedDescription)
@@ -235,27 +244,27 @@ struct CarAlert: Identifiable, Equatable {
     private var healthRecord: TripHealth? { isDemo ? nil : tripHealth.snapshot((faults.scannedAt ?? .distantPast) >= tripFrom ? faults : FaultState()) }
 
     private func dropped() {
-        guard !userStopped else { return }
         poll?.cancel()
         elm = nil
         finishTrip()
         lostCar()
         state = .waiting("The adapter disconnected")
-        scheduleRetry()
+        // It was there a moment ago, so look again soon. This also covers a link that ended while another app was open.
+        scheduleRetry(after: 2)
     }
 
     /// Keeps trying quietly, so the app picks the car up when the ignition comes on.
-    private func scheduleRetry() {
+    private func scheduleRetry(after wait: Double = 20) {
         guard settings.autoConnect, !isDemo, remembered != nil else { return }
         retry = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
-            guard !Task.isCancelled, let self, !self.userStopped else { return }
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
             // Trying from the background would keep waking the adapter while the car is parked.
             while UIApplication.shared.applicationState != .active {
                 try? await Task.sleep(for: .seconds(15))
                 if Task.isCancelled { return }
             }
-            self.open(self.ble, demo: false)
+            self.resume()
         }
     }
 

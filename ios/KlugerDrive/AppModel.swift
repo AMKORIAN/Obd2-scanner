@@ -162,7 +162,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         }
     }
     /// Back from another app: pick up anything that changed meanwhile.
-    func resumed() { clock = Date(); calendar.load(); remindService(); if launched { music.resumed() }; launched = true }
+    func resumed() { obd.resume(); clock = Date(); calendar.load(); remindService(); if launched { music.resumed() }; launched = true }
 
     func open(_ s: Screen) {
         withAnimation(.spring(duration: 0.38, bounce: 0.12)) { screen = s }
