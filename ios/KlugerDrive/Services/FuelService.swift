@@ -51,7 +51,7 @@ import Vision
     func setKey(_ key: String, _ secret: String) {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines), s = secret.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty, !s.isEmpty else { return }
-        Keychain.write("fuelcheck", "\(k):\(s)")
+        guard Keychain.write("fuelcheck", "\(k):\(s)") else { problem = "This iPhone couldn't save the key. Restart the app and try again."; return }
         hasKey = true; token = nil; fetched = nil; problem = nil
     }
     func forgetKey() { Keychain.write("fuelcheck", nil); hasKey = false; token = nil; servos = []; fetched = nil; problem = nil }

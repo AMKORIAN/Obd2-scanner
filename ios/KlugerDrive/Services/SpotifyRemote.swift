@@ -165,12 +165,12 @@ enum Keychain {
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
         return String(data: d, encoding: .utf8)
     }
-    static func write(_ key: String, _ value: String?) {
+    @discardableResult static func write(_ key: String, _ value: String?) -> Bool {
         SecItemDelete(query(key) as CFDictionary)
-        guard let value else { return }
+        guard let value else { return true }
         var q = query(key)
         q[kSecValueData as String] = Data(value.utf8)
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(q as CFDictionary, nil)
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 }

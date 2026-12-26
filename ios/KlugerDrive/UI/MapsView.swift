@@ -16,6 +16,7 @@ struct CarPuck: View {
 struct DriveMap: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var c
+    @Environment(\.tall) private var tall
     var insets = EdgeInsets()
     @Binding var following: Bool
     /// Counts taps on the zoom buttons: up is closer, down is further away.
@@ -92,8 +93,8 @@ struct DriveMap: View {
         if nav.isDriving {
             if nav.passed.count > 1 { MapPolyline(coordinates: nav.passed).stroke(Color(hex: 0x9AA3AF), style: .init(lineWidth: 11, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels) }
             if nav.toTurn < 600, nav.arrow.count > 1 {
-                MapPolyline(coordinates: nav.arrow).stroke(.white, style: .init(lineWidth: 6, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
-                MapPolyline(coordinates: nav.arrowHead).stroke(.white, style: .init(lineWidth: 6, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
+                MapPolyline(coordinates: nav.arrow).stroke(.white, style: .init(lineWidth: 11, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
+                MapPolyline(coordinates: nav.arrowHead).stroke(.white, style: .init(lineWidth: 11, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
             }
         }
         if nav.phase == .choosing, nav.labels.count == nav.routes.count {
@@ -126,8 +127,8 @@ struct DriveMap: View {
     private func distance(_ l: CLLocation) -> Double {
         let nav = app.nav, v = max(0, l.speed)
         guard nav.isDriving else { return 1500 + v * 30 }
-        // Closer in as a turn comes up, so it's clear which street to take.
-        return (560 + v * 36) * max(0.42, min(1, nav.toTurn / 350))
+        // Closer in as a turn comes up, but never so close that the turn itself is out of view.
+        return min(560 + v * 36, max(420, nav.toTurn * (tall ? 6 : 4)))
     }
     private func track(quick: Bool = false) {
         guard following, let l = app.location.location else { return }
@@ -229,10 +230,11 @@ struct MapPane: View {
     private func insets(_ s: CGSize, _ side: CGFloat) -> EdgeInsets {
         let driving = app.nav.isDriving && !searching
         if tall {
-            if driving { return EdgeInsets(top: home ? 170 : 300, leading: 0, bottom: 70, trailing: 0) }
-            return EdgeInsets(top: 0, leading: 0, bottom: searching ? s.height * (home ? 0.6 : 0.42) : 0, trailing: searching ? 66 : 0)
+            if driving { return EdgeInsets(top: home ? 170 : 300, leading: 0, bottom: 74, trailing: 0) }
+            return EdgeInsets(top: 0, leading: 0, bottom: searching ? s.height * (home ? 0.6 : 0.42) : home ? 58 : 0, trailing: searching ? 66 : 0)
         }
-        if home { return driving ? EdgeInsets(top: 130, leading: 0, bottom: 0, trailing: 0) : EdgeInsets(top: 0, leading: searching ? side + 12 : 0, bottom: 0, trailing: searching ? 60 : 0) }
+        // Sideways, the cards take the left and the road ahead keeps the rest, top to bottom.
+        if home { return EdgeInsets(top: driving ? 110 : 0, leading: driving || searching ? side + 10 : 0, bottom: driving || searching ? 0 : 58, trailing: driving || searching ? 62 : 0) }
         return EdgeInsets(top: driving ? 120 : 0, leading: side + 14, bottom: 0, trailing: searching ? 66 : 0)
     }
     private var controlsTop: CGFloat {
@@ -533,6 +535,9 @@ struct RouteChooser: View {
                         Button { nav.start(stop: true) } label: { ButtonFace(title: "Add stop", filled: true, wide: true) }.buttonStyle(Press())
                     } else {
                         PillButton("Preview", "play.fill") { nav.start(preview: true) }
+                        if let d = nav.destination {
+                            Button { nav.openInAppleMaps(d) } label: { Image(systemName: "map").font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink).frame(width: 46, height: 46).background(c.raised, in: .rect(cornerRadius: 10, style: .continuous)) }.buttonStyle(Press()).accessibilityLabel("Open in Apple Maps")
+                        }
                         Button { nav.start() } label: { ButtonFace(title: "Start", filled: true, wide: true) }.buttonStyle(Press())
                     }
                 }.padding(10)

@@ -154,13 +154,19 @@ import SwiftUI
             let n = r.polyline.pointCount, p = r.polyline.points()
             return stride(from: 0, to: n, by: max(1, n / 80)).map { p[$0].coordinate }
         }
-        return lines.enumerated().map { i, line in
-            let middle = line.count > 4 ? Array(line[(line.count / 5)..<(line.count * 4 / 5)]) : line
+        // Off the other routes, and well apart from the flag and the labels already placed.
+        var placed = [lines.first?.last].compactMap { $0 }
+        for (i, line) in lines.enumerated() {
+            let middle = line.count > 8 ? Array(line[(line.count / 4)..<(line.count * 3 / 4)]) : line
             let others = lines.enumerated().filter { $0.offset != i }.flatMap(\.element)
-            guard !others.isEmpty else { return middle[middle.count / 2] }
-            func gap(_ c: CLLocationCoordinate2D) -> Double { others.map { RouteTracker.metres(c, $0) }.min() ?? 0 }
-            return middle.map { ($0, gap($0)) }.max { $0.1 < $1.1 }?.0 ?? line[0]
+            func room(_ c: CLLocationCoordinate2D) -> Double {
+                let gap = others.map { RouteTracker.metres(c, $0) }.min() ?? .infinity
+                return min(gap * 4, placed.map { RouteTracker.metres(c, $0) }.min() ?? .infinity)
+            }
+            guard let spot = middle.map({ ($0, room($0)) }).max(by: { $0.1 < $1.1 })?.0 else { return [] }
+            placed.append(spot)
         }
+        return Array(placed.dropFirst())
     }
 
     private func directions(to p: Place, alternatives: Bool = true) async throws -> [MKRoute] {
@@ -259,7 +265,7 @@ import SwiftUI
         guard let t, t.end < tracker.total - 40 else { return }
         arrow = tracker.slice(from: t.end - 32, to: t.end + 34)
         guard let tip = tracker.position(at: t.end + 38) else { return }
-        arrowHead = [RouteTracker.offset(tip.coordinate, metres: 15, bearing: tip.bearing + 145), tip.coordinate, RouteTracker.offset(tip.coordinate, metres: 15, bearing: tip.bearing - 145)]
+        arrowHead = [RouteTracker.offset(tip.coordinate, metres: 18, bearing: tip.bearing + 140), tip.coordinate, RouteTracker.offset(tip.coordinate, metres: 18, bearing: tip.bearing - 140)]
     }
 
     func update(_ l: CLLocation) {

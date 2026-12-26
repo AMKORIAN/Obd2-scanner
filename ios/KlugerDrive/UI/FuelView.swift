@@ -163,12 +163,15 @@ struct FuelPrices: View {
     @State private var chosen: String?
     @State private var camera: MapCameraPosition = .automatic
     @State private var framed = false
+    /// Metres to a point on screen, to tell which labels would cover each other.
+    @State private var scale = 45.0
+    @State private var height = 0.0
 
     var body: some View {
         if app.fuel.hasKey {
             let layout = tall ? AnyLayout(VStackLayout(spacing: 9)) : AnyLayout(HStackLayout(spacing: 9))
             layout {
-                if tall { map; list } else { list.frame(width: 300); map }
+                if tall { map; list } else { list.frame(width: 322); map }
             }
             .task(id: app.settings.fuelKind) {
                 // Checks once a minute; the service only asks FuelCheck again when it's worth it.
@@ -224,18 +227,20 @@ struct FuelPrices: View {
     }
 
     private var map: some View {
-        let f = app.fuel
+        let f = app.fuel, open = labelled(f.servos)
         return Map(position: $camera) {
             if let l = app.location.location {
                 MapCircle(center: l.coordinate, radius: FuelService.radius).foregroundStyle(c.fill.opacity(0.06)).stroke(c.fill.opacity(0.5), lineWidth: 1.5)
-                Annotation("", coordinate: l.coordinate) { CarPuck().scaleEffect(0.7) }
+                Annotation("", coordinate: l.coordinate) { CarPuck().scaleEffect(0.55) }
             }
             // Cheapest last, so it's drawn on top.
             ForEach(f.servos.reversed()) { v in
-                Annotation("", coordinate: .init(latitude: v.latitude, longitude: v.longitude), anchor: .bottom) { tag(v, v.id == f.servos.first?.id) }
+                Annotation("", coordinate: .init(latitude: v.latitude, longitude: v.longitude), anchor: open.contains(v.id) ? .bottom : .center) { if open.contains(v.id) { tag(v, v.id == f.servos.first?.id) } else { dot(v) } }
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll)).mapControls {}
+        .onMapCameraChange(frequency: .onEnd) { m in if height > 0 { scale = m.region.span.latitudeDelta * 111_320 / height } }
+        .background { GeometryReader { g in Color.clear.onAppear { height = g.size.height }.onChange(of: g.size.height) { _, h in height = h } } }
         .clipShape(.rect(cornerRadius: 18, style: .continuous))
         .onAppear { frame() }.onChange(of: app.location.location) { if !framed { frame() } }
     }
@@ -244,12 +249,28 @@ struct FuelPrices: View {
         return Button { choose(v) } label: {
             VStack(spacing: 0) {
                 VStack(spacing: -1) {
-                    Text(v.brand).font(.system(size: 11, weight: .medium)).lineLimit(1).frame(maxWidth: 74)
-                    Text(cents(v.price)).font(.system(size: 16, weight: .bold)).monospacedDigit()
+                    if on || best { Text(v.brand).font(.system(size: 11, weight: .medium)).lineLimit(1) }
+                    Text(cents(v.price)).font(.system(size: 15, weight: .bold)).monospacedDigit()
                 }.fixedSize().foregroundStyle(ink).padding(.horizontal, 9).padding(.vertical, 5).background(fill, in: .rect(cornerRadius: 10, style: .continuous))
                 Pointer().fill(fill).frame(width: 14, height: 7)
             }.shadow(color: .black.opacity(0.3), radius: 4, y: 2).scaleEffect(on ? 1.12 : 1, anchor: .bottom)
         }.buttonStyle(Press()).accessibilityLabel("\(v.name), \(cents(v.price)) cents")
+    }
+
+    /// Cheapest first, a price is shown wherever there's room. The rest are dots until the map is closer.
+    private func labelled(_ all: [Servo]) -> Set<String> {
+        var out: [Servo] = []
+        for v in all.filter({ $0.id == chosen }) + all.filter({ $0.id != chosen }) {
+            let clash = out.contains { o in
+                abs(o.longitude - v.longitude) * 111_320 * cos(v.latitude * .pi / 180) < 62 * scale && abs(o.latitude - v.latitude) * 111_320 < 42 * scale
+            }
+            if !clash { out.append(v) }
+        }
+        return Set(out.map(\.id))
+    }
+    private func dot(_ v: Servo) -> some View {
+        Button { choose(v) } label: { Circle().fill(.white).overlay { Circle().strokeBorder(Color(hex: 0x3E6AE1), lineWidth: 3) }.frame(width: 14, height: 14).shadow(color: .black.opacity(0.3), radius: 2, y: 1).frame(width: 32, height: 32) }
+            .buttonStyle(Press()).accessibilityLabel("\(v.name), \(cents(v.price)) cents")
     }
 
     private func cents(_ v: Double) -> String { fmt(v, 1) }
@@ -292,6 +313,7 @@ struct FuelCheckSetup: View {
                     PillButton("Show prices", filled: true) { app.fuel.setKey(key, secret) }.disabled(!ready).opacity(ready ? 1 : 0.4)
                     PillButton("Open API.NSW", "safari") { openURL(URL(string: "https://api.nsw.gov.au/Product/Index/22")!) }
                 }.padding(.leading, 34)
+                if let p = app.fuel.problem { Text(p).foregroundStyle(c.bad).padding(.leading, 34) }
                 PillButton("Find servos without prices", "fuelpump") { Task { await app.nearby("petrol station", "Petrol") } }.padding(.leading, 34)
             }.font(.system(size: 16)).padding(20).frame(maxWidth: 620, alignment: .leading).frame(maxWidth: .infinity)
         }.scrollDismissesKeyboard(.immediately).panel()
@@ -344,7 +366,7 @@ struct FuelSpending: View {
             Spacer(minLength: 0)
             stat("\(fmt(m.litres, 0)) L", "Litres")
             stat(m.price.map { String(format: "$%.3f", $0) } ?? "–", "Per litre")
-            if let b = before, b.total > 0, m.total > 0 { stat("\(m.total >= b.total ? "+" : "−")\(money(abs(m.total - b.total), whole: true))", "On \(b.start.formatted(.dateTime.month(.abbreviated)))") }
+            if let b = before, b.total > 0, m.total > 0 { stat("\(m.total >= b.total ? "+" : "−")\(money(abs(m.total - b.total), whole: true))", "vs \(b.start.formatted(.dateTime.month(.abbreviated)))") }
         }
     }
     private func stat(_ v: String, _ l: String) -> some View {
