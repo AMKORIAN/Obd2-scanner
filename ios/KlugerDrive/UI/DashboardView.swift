@@ -47,7 +47,15 @@ struct CarPane: View {
     var body: some View {
         let o = app.obd, moving = o.isLive || (app.speed ?? 0) > 5, bad = o.faults.stored.count + o.faults.pending.count
         VStack(spacing: tall ? 12 : 6) {
-            HStack(alignment: .top) {
+            header(moving)
+            Button { app.openCar(.gauges) } label: { CarStage(paint: app.settings.paint, speed: app.speed ?? 0, lights: c.night && (o.engineRunning || app.nav.isDriving)) }.buttonStyle(Press())
+            figures
+            controls(bad)
+        }.padding(.vertical, 4)
+    }
+    private func header(_ moving: Bool) -> some View {
+        let o = app.obd
+        return HStack(alignment: .top) {
                 if moving {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(tall ? 72 : 62, .light)).foregroundStyle((app.speed ?? 0) > app.settings.speedLimit ? c.bad : c.ink).contentTransition(.numericText())
@@ -62,19 +70,24 @@ struct CarPane: View {
                     Text(o.isLive ? (o.isDemo ? "Demo" : "Connected") : o.state == .off ? "Not connected" : "Waiting").font(.system(size: 14)).foregroundStyle(c.dim).lineLimit(1)
                 }.padding(.top, moving ? 12 : 10)
             }.padding(.horizontal, 6)
-            Button { app.openCar(.gauges) } label: { CarStage(paint: app.settings.paint, speed: app.speed ?? 0, lights: c.night && (o.engineRunning || app.nav.isDriving)) }.buttonStyle(Press())
+    }
+    @ViewBuilder private var figures: some View {
+        let o = app.obd
             if o.isLive {
                 HStack(spacing: 0) {
                     stat(o.rangeKm.map { "\(Int($0)) km" } ?? "–", "Range", (o.fuelPercent ?? 100) < 14 ? c.bad : nil, .gauges)
                     stat(o.value("coolant").map { "\(Int($0))°" } ?? "–", "Coolant", (o.value("coolant") ?? 0) >= 105 ? c.bad : nil, .gauges)
-                    stat(o.health.map { "\($0.score)" } ?? "–", "Health", o.health.map { $0.score < 60 ? c.bad : $0.score < 80 ? c.warn : c.ink }, .health)
+                    stat(o.health.map { "\($0.score)" } ?? "–", "Health", o.health.map { c.score($0.score) }, .health)
                 }
             } else if o.state == .off {
                 PillButton("Connect the car", filled: true) { app.openCar(.gauges); o.connect() }
             } else {
                 Text(o.statusText).font(.system(size: 14)).foregroundStyle(c.dim).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
             }
-            HStack(spacing: 0) {
+    }
+    private func controls(_ bad: Int) -> some View {
+        let o = app.obd
+        return HStack(spacing: 0) {
                 quick("house", "Home") {
                     if let h = app.settings.home { Task { await app.go(to: h) } } else {
                         app.open(.maps); app.obd.alert = CarAlert(title: "Where's home?", detail: "Search for your address, then tap Set as home.", symbol: "house", critical: false)
@@ -84,7 +97,6 @@ struct CarPane: View {
                 quick("parkingsign", "Parking") { Task { await app.nearby("parking", "Parking") } }
                 quick("engine.combustion", "Codes", badge: o.isLive && bad > 0 ? c.bad : nil) { app.openCar(.codes) }
             }
-        }.padding(.vertical, 4)
     }
     private func stat(_ v: String, _ l: String, _ tint: Color?, _ tab: CarTab) -> some View {
         Button { app.openCar(tab) } label: {

@@ -5,33 +5,51 @@ struct Dial: View {
     @Environment(\.palette) private var c
     let value: Double?, maximum: Double, major: Double; var divisor = 1.0; var redline: Double?
     let readout: String, unit: String
+    private var fraction: Double { max(0, min(1, (value ?? 0) / maximum)) }
+    private var hot: Bool { redline.map { (value ?? 0) >= $0 } ?? false }
+
     var body: some View {
         GeometryReader { g in
-            let d = min(g.size.width, g.size.height), f = max(0, min(1, (value ?? 0) / maximum)), w = max(3, d * 0.022)
-            let hot = redline.map { (value ?? 0) >= $0 } ?? false
+            let d = min(g.size.width, g.size.height)
             ZStack {
-                Circle().trim(from: 0, to: 0.75).stroke(c.raised, style: .init(lineWidth: w, lineCap: .round)).rotationEffect(.degrees(135)).padding(w)
-                if let r = redline {
-                    Circle().trim(from: 0.75 * r / maximum, to: 0.75).stroke(c.bad.opacity(0.75), style: .init(lineWidth: w, lineCap: .round)).rotationEffect(.degrees(135)).padding(w)
-                }
-                Circle().trim(from: 0, to: 0.75 * f)
-                    .stroke(AngularGradient(colors: hot ? [c.bad, c.bad] : [c.fill, c.night ? .white : c.fill], center: .center, startAngle: .degrees(0), endAngle: .degrees(max(1, 270 * f))),
-                            style: .init(lineWidth: w * 1.7, lineCap: .round))
-                    .rotationEffect(.degrees(135)).padding(w).opacity(value == nil || f == 0 ? 0 : 1)
-                ForEach(0...Int(maximum / major), id: \.self) { i in
-                    let a = (135 + Double(i) * major / maximum * 270) * .pi / 180
-                    Text("\(Int(Double(i) * major / divisor))").font(.system(size: max(11, d * 0.055))).monospacedDigit().foregroundStyle(c.dim)
-                        .offset(x: cos(a) * d * 0.40, y: sin(a) * d * 0.40)
-                }
-                VStack(spacing: d * 0.01) {
-                    Text(readout).font(.dial(d * 0.25)).foregroundStyle(hot ? c.bad : c.ink).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
-                    Text(unit).font(.system(size: max(12, d * 0.062))).foregroundStyle(c.dim)
-                }.frame(width: d * 0.58)
+                arcs(max(3, d * 0.022))
+                numbers(d)
+                centre(d)
             }
             .frame(width: d, height: d).position(x: g.size.width / 2, y: g.size.height / 2)
-            .animation(.easeOut(duration: 0.28), value: f)
+            .animation(.easeOut(duration: 0.28), value: fraction)
         }
         .accessibilityElement().accessibilityLabel("\(readout) \(unit)")
+    }
+
+    private func arc<S: ShapeStyle>(_ from: Double, _ to: Double, _ style: S, _ width: CGFloat) -> some View {
+        Circle().trim(from: from * 0.75, to: to * 0.75).stroke(style, style: StrokeStyle(lineWidth: width, lineCap: .round)).rotationEffect(.degrees(135))
+    }
+
+    private func arcs(_ w: CGFloat) -> some View {
+        let glow: [Color] = hot ? [c.bad, c.bad] : [c.fill, c.night ? Color.white : c.fill]
+        let sweep = AngularGradient(colors: glow, center: .center, startAngle: .degrees(0), endAngle: .degrees(max(1, 270 * fraction)))
+        return ZStack {
+            arc(0, 1, c.raised, w)
+            if let r = redline { arc(r / maximum, 1, c.bad.opacity(0.75), w) }
+            arc(0, fraction, sweep, w * 1.7).opacity(fraction == 0 ? 0 : 1)
+        }.padding(w)
+    }
+
+    private func numbers(_ d: CGFloat) -> some View {
+        ForEach(0..<(Int(maximum / major) + 1), id: \.self) { i in
+            let v = Double(i) * major
+            let a: Double = (135 + v / maximum * 270) * .pi / 180
+            let r = Double(d) * 0.40
+            Text("\(Int(v / divisor))").font(.system(size: max(11, d * 0.055))).monospacedDigit().foregroundStyle(c.dim).offset(x: cos(a) * r, y: sin(a) * r)
+        }
+    }
+
+    private func centre(_ d: CGFloat) -> some View {
+        VStack(spacing: d * 0.01) {
+            Text(readout).font(.dial(d * 0.25)).foregroundStyle(hot ? c.bad : c.ink).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
+            Text(unit).font(.system(size: max(12, d * 0.062))).foregroundStyle(c.dim)
+        }.frame(width: d * 0.58)
     }
 }
 
