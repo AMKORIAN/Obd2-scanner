@@ -168,7 +168,7 @@ struct CodesTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 9) {
-                    Text(f.scannedAt == nil ? (!d.live ? "Codes weren't read" : o.isScanningCodes ? "Reading codes" : "Not read yet") : f.stored.isEmpty && f.pending.isEmpty ? "No trouble codes" : "\(f.stored.count) stored, \(f.pending.count) pending").font(.system(size: 20, weight: .medium)).foregroundStyle(c.ink)
+                    Text(f.scannedAt == nil ? (!d.live ? "Codes weren't read" : o.isScanningCodes ? "Reading codes" : "Not read yet") : f.stored.isEmpty && f.pending.isEmpty ? (d.recording?.seen.isEmpty == false ? "No codes left at the end" : "No trouble codes") : "\(f.stored.count) stored, \(f.pending.count) pending").font(.system(size: 20, weight: .medium)).foregroundStyle(c.ink)
                     Spacer()
                     if d.live, o.isScanningCodes { ProgressView() }
                     if d.live { PillButton("Scan", "arrow.clockwise") { Task { await o.scanCodes() } } }
