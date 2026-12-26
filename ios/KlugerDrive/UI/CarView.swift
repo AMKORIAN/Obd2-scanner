@@ -241,9 +241,9 @@ struct ServiceTab: View {
                             Text(m.name).font(.system(size: 16, weight: .medium)).foregroundStyle(c.ink)
                             Text(left.map { $0 < 0 ? "Overdue by \(Int(-$0).formatted()) km" : "\(Int($0).formatted()) km to go" } ?? "Every \(Int(m.every).formatted()) km\(m.note.map { ". \($0)" } ?? "")").font(.system(size: 14)).foregroundStyle((left ?? 1) < 0 ? c.bad : c.dim)
                             if let l = left { GeometryReader { g in Capsule().fill(c.raised); Capsule().fill(l < 0 ? c.bad : l < m.every * 0.1 ? c.warn : c.good).frame(width: g.size.width * max(0.02, min(1, 1 - l / m.every))) }.frame(height: 5) }
-                        }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                         PillButton("Done", "checkmark") { text = odo.map { "\(Int($0))" } ?? ""; editing = m }
-                    }.padding(12).background(c.raised, in: .rect(cornerRadius: 12, style: .continuous))
+                    }.padding(12).background(c.raised.opacity(0.45), in: .rect(cornerRadius: 12, style: .continuous))
                 }
             }.padding(14)
         }.panel()
