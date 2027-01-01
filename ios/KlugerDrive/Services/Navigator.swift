@@ -380,7 +380,7 @@ import SwiftUI
     /// How far ahead a place beside the road is: nil without a route to go by, and .infinity if the route doesn't pass it soon.
     func metresAhead(to c: CLLocationCoordinate2D) -> Double? {
         guard isDriving, follower.status == .on else { return nil }
-        return tracker.along(c, near: follower.along + 400, within: 600).map { $0 - follower.along } ?? .infinity
+        return tracker.along(c, near: follower.along + 400, within: 600, aside: 38).map { $0 - follower.along } ?? .infinity
     }
 
     private func guideTurn(along: Double, extra: Double, speed: Double) {

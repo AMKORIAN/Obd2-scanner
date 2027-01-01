@@ -370,6 +370,8 @@ do {
     let a = pass(0, 1500), b = pass(0, 1500, route: true)
     check(a.times == 1 && a.first > 270 && a.first < 320 && a.last > 850 && a.last < 960, "warns once, about 300 m before a camera at 60: \(a)")
     check(b.times == 1 && b.last < 960, "the same along a route: \(b)")
+    var w = CameraWatch(); let lights = SpeedCamera(la: at(10, 300).latitude, lo: at(10, 300).longitude, red: true, school: false, road: "", place: "")
+    check(w.update(at(0, 0), course: 0, speed: 28, at: 0, cameras: [lights], limit: 110, along: { _ in nil }) == nil && w.update(at(0, 0), course: 0, speed: 20, at: 1, cameras: [lights], limit: 60, along: { _ in nil }) == lights, "a motorway has no traffic lights")
     check(pass(850, 0).times == 0, "not when driving away from it")
 }
 

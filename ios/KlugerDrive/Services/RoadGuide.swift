@@ -54,7 +54,7 @@ import SwiftUI
             nearby = cameras.filter { RouteTracker.metres($0.coordinate, l.coordinate) < 3000 }
         }
         guard settings.roadAlerts else { if ahead != nil { ahead = nil; watch = CameraWatch() }; return }
-        if let new = watch.update(l.coordinate, course: course, speed: v, at: t, cameras: nearby, along: { [along] x in along?(x.coordinate) }) {
+        if let new = watch.update(l.coordinate, course: course, speed: v, at: t, cameras: nearby, limit: limit?.kmh, along: { [along] x in along?(x.coordinate) }) {
             speak?("\(new.name) ahead." + (limit.map { " The limit is \($0.kmh)." } ?? ""))
         }
         if watch.ahead != ahead { ahead = watch.ahead }

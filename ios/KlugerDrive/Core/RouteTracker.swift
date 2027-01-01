@@ -73,9 +73,9 @@ struct RouteTracker {
     mutating func move(to along: Double) { cursor = max(0, min(points.count - 2, (distances.firstIndex { $0 > along } ?? points.count - 1) - 1)) }
 
     /// How far along the line a point is, looking only near where it should be.
-    func along(_ c: CLLocationCoordinate2D, near guess: Double, within: Double = 300) -> Double? {
+    func along(_ c: CLLocationCoordinate2D, near guess: Double, within: Double = 300, aside: Double = 25) -> Double? {
         guard let lo = distances.firstIndex(where: { $0 >= guess - within }), let hi = distances.lastIndex(where: { $0 <= guess + within }), hi > lo else { return nil }
-        return project(c, lo..<hi, expected: guess).flatMap { $0.fix.offset < 25 ? $0.fix.along : nil }
+        return project(c, lo..<hi, expected: guess).flatMap { $0.fix.offset < aside ? $0.fix.along : nil }
     }
     /// Distance from the line, wherever on it.
     func distance(from c: CLLocationCoordinate2D) -> Double { points.count > 1 ? project(c, 0..<(points.count - 1))?.fix.offset ?? .infinity : .infinity }

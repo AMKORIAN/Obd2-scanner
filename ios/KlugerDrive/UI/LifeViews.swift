@@ -351,7 +351,7 @@ struct SettingsView: View {
                     ForEach(Array(["Tap Automation, then +", "Choose Bluetooth", "Pick \(ConnectRule.carAudio) as the device", "Tick Is Connected", "Choose Run Immediately, then Next", "Search for Kluger Drive and pick Start my drive", "Tap Done"].enumerated()), id: \.offset) { i, t in
                         HStack(alignment: .firstTextBaseline, spacing: 10) { Text("\(i + 1)").monospacedDigit().foregroundStyle(c.dim).frame(width: 18, alignment: .trailing); Text(t) }.frame(minHeight: 30)
                     }
-                    Text("Already have one that opens Kluger Drive? It works too. An iPhone won't show an app while it's locked, so unlock it when you get in.").foregroundStyle(c.dim)
+                    Text("On newer versions, tap + for a new shortcut and then Automation. Already have one that opens Kluger Drive? It works too. An iPhone won't show an app while it's locked, so unlock it when you get in.").foregroundStyle(c.dim)
                     if let u = URL(string: "shortcuts://") { PillButton("Open Shortcuts", "arrow.up.right") { UIApplication.shared.open(u) } }
                 }
                 section("Siri") {

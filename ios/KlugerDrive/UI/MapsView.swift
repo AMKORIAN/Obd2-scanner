@@ -386,7 +386,7 @@ struct MapPane: View {
     /// Speed, the limit, and any camera coming up.
     private var speedBox: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            CameraChip()
+            if !app.nav.isDriving || finding { CameraChip() }
             if let v = app.speed, app.nav.isDriving || v > 5 || app.obd.isLive {
                 HStack(spacing: 10) {
                     if let l = app.road.limit { LimitSign(limit: l, size: 50) }
@@ -411,7 +411,7 @@ struct MapPane: View {
                     } else { PillButton("Done", filled: true) { nav.cancel() } }
                 } else {
                     TurnCard(small: home).frame(width: tall ? nil : max(225, side * 0.7))   // Narrower than the cards below, to leave the roads in view.
-                    if home || tall { CameraChip() }
+                    CameraChip()   // Under the turn, clear of the trip bar and its close button.
                     if nav.coasting { Label("No GPS here. Following the car's speed.", systemImage: "location.slash").font(.system(size: 14)).foregroundStyle(c.ink).padding(.horizontal, 12).padding(.vertical, 8).panel(12) }
                     if let o = nav.offer { OfferCard(offer: o) }
                 }

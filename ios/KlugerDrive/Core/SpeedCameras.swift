@@ -22,7 +22,7 @@ struct CameraWatch {
 
     /// `along` gives the distance to a camera by the route being followed: nil with no route, and .infinity if it isn't on it.
     /// Returns the camera the first time it's seen.
-    mutating func update(_ c: CLLocationCoordinate2D, course: Double?, speed: Double, at t: Double, cameras: [SpeedCamera], along: (SpeedCamera) -> Double?) -> SpeedCamera? {
+    mutating func update(_ c: CLLocationCoordinate2D, course: Double?, speed: Double, at t: Double, cameras: [SpeedCamera], limit: Int? = nil, along: (SpeedCamera) -> Double?) -> SpeedCamera? {
         guard let course, speed > 3 else { return nil }   // Waiting at the lights keeps the warning up.
         var best: Ahead?
         for x in cameras {
@@ -35,9 +35,11 @@ struct CameraWatch {
                 guard a.isFinite, a > -5, a < Self.reach(speed) + 150 else { continue }
                 far = max(0, a)
             } else {
+                // There are no traffic lights on a motorway, so that one is on a road beside or below it.
+                if x.red, limit ?? 0 >= 90 || speed * 3.6 > 95 { continue }
                 // Without a route, only what's close to straight on. A known one may drift off to the side as the road bends.
                 let side = d * sin(min(turn, 90) * .pi / 180)
-                guard turn < (ahead?.camera == x ? 60 : 30), side < (ahead?.camera == x ? 90 : 45) else { continue }
+                guard turn < (ahead?.camera == x ? 60 : 30), side < (ahead?.camera == x ? 90 : 35) else { continue }
             }
             if far < best?.metres ?? .infinity { best = Ahead(camera: x, metres: far) }
         }
