@@ -33,6 +33,16 @@ import SwiftUI
     private(set) var snapped: CLLocationCoordinate2D?
     private(set) var snappedBearing: Double?
     private(set) var rerouting = false
+    /// Off the route, with no new one yet. The old turn no longer applies.
+    private(set) var offRoute = false
+    /// The route begins behind the car.
+    private(set) var turnAround = false
+    /// No position, as in a tunnel, so the car's own speed is moving things along.
+    private(set) var coasting = false
+    /// Goes up whenever the position on the route moves, with or without GPS.
+    private(set) var moves = 0
+    struct Offer { let route: MKRoute, saves: TimeInterval, until: Date }
+    private(set) var offer: Offer?
     private(set) var previewDrive = false
     /// Speed of the previewed drive in km/h, so the demo car can match it.
     private(set) var previewSpeed: Double?
@@ -42,10 +52,16 @@ import SwiftUI
     @ObservationIgnored private let location: LocationService
     @ObservationIgnored private let settings: Settings
     @ObservationIgnored private let completer = MKLocalSearchCompleter()
-    @ObservationIgnored private var tracker = RouteTracker(points: [])
+    /// Metres a second from the car itself, when the adapter is connected.
+    @ObservationIgnored var carSpeed: (() -> Double?)?
+    @ObservationIgnored private var follower = RouteFollower(points: [])
+    private var tracker: RouteTracker { follower.tracker }
+    @ObservationIgnored private var pulse: Task<Void, Never>?
+    @ObservationIgnored private var lastGood = Date(), lastSpeed = 0.0, lastTurn = -1, sayNext = false, failures = 0
+    /// Changes with every new route, so the previewed drive knows to start from its beginning.
+    @ObservationIgnored private var version = 0
     @ObservationIgnored private var turns: [Turn] = []
     @ObservationIgnored private var spokenStages: Set<String> = []
-    @ObservationIgnored private var offCount = 0
     @ObservationIgnored private var lastRefresh = Date()
     @ObservationIgnored private var pace = 0.0
     @ObservationIgnored private var sim: Task<Void, Never>?
@@ -141,7 +157,7 @@ import SwiftUI
         defer { if id == searchID { busy = false } }
         guard location.location != nil else { error = "Waiting for your location. Check that Location is allowed for Kluger Drive in iPhone Settings, then try again."; return }
         do {
-            let found = try await directions(to: p)
+            let found = try await directions(to: p).sorted { $0.expectedTravelTime < $1.expectedTravelTime }
             guard id == searchID, phase == .choosing else { return }
             labels = Self.labels(for: found)
             routes = found
@@ -169,10 +185,10 @@ import SwiftUI
         return Array(placed.dropFirst())
     }
 
-    private func directions(to p: Place, alternatives: Bool = true) async throws -> [MKRoute] {
-        guard let me = location.location else { throw OBDError("No location yet") }
+    private func directions(to p: Place, from start: CLLocationCoordinate2D? = nil, alternatives: Bool = true) async throws -> [MKRoute] {
+        guard let me = start ?? location.location?.coordinate else { throw OBDError("No location yet") }
         let r = MKDirections.Request()
-        r.source = MKMapItem(placemark: MKPlacemark(coordinate: me.coordinate))
+        r.source = MKMapItem(placemark: MKPlacemark(coordinate: me))
         r.destination = MKMapItem(placemark: MKPlacemark(coordinate: p.coordinate))
         r.transportType = .automobile
         r.requestsAlternateRoutes = alternatives
@@ -219,7 +235,7 @@ import SwiftUI
         stopPreview()
         searchID += 1; busy = false; paused = nil; onward = nil; item = nil
         phase = .idle; routes = []; results = []; destination = nil; turn = nil; after = nil; snapped = nil; snappedBearing = nil
-        passed = []; arrow = []; arrowHead = []; rerouting = false; query = ""; error = nil
+        passed = []; arrow = []; arrowHead = []; rerouting = false; offRoute = false; coasting = false; turnAround = false; offer = nil; pulse?.cancel(); query = ""; error = nil
         location.keepRunning(.directions, false)
     }
 
@@ -233,30 +249,68 @@ import SwiftUI
         paused = nil
         begin(r)
         previewDrive = preview
+        #if DEBUG
+        missing = preview ? missNext : 0; missNext = 0
+        #endif
         phase = .driving
         location.keepRunning(.directions, !preview)
         speak?("Starting route to \(d.name). \(Self.minutes(remainingTime)).")
         if preview { runPreview() } else if let l = location.location { update(l) }
     }
 
-    private func begin(_ r: MKRoute) {
+    private static func points(_ r: MKRoute) -> [CLLocationCoordinate2D] {
         let n = r.polyline.pointCount
         var pts = [CLLocationCoordinate2D](repeating: .init(), count: n)
         r.polyline.getCoordinates(&pts, range: NSRange(location: 0, length: n))
-        tracker = RouteTracker(points: pts)
+        return pts
+    }
+
+    private func begin(_ r: MKRoute) {
+        let pts = Self.points(r), l = location.location
+        turnAround = RouteChoice.needsTurn(start: RouteTracker(points: pts).position(at: 20)?.bearing, course: l?.course, speed: l?.speed ?? 0)
+        follower = RouteFollower(points: pts, turnsAround: turnAround)
+        version += 1
         // In MapKit a step's instruction happens at the END of that step's line.
-        var sum = 0.0
+        let whole = r.steps.reduce(0) { $0 + $1.distance }, scale = whole > 0 ? tracker.total / whole : 1
+        var sum = 0.0, before = 0.0
         turns = r.steps.compactMap { s in
-            sum += s.distance
-            return s.instructions.isEmpty ? nil : Turn(text: s.instructions, symbol: Maneuver.symbol(s.instructions), end: sum)
+            sum += s.distance * scale
+            guard !s.instructions.isEmpty else { return nil }
+            // The end of the step's own line is exact; adding up rounded distances drifts on a long route.
+            let n = s.polyline.pointCount
+            let end = n > 0 ? tracker.along(s.polyline.points()[n - 1].coordinate, near: sum) ?? sum : sum
+            before = max(before, min(tracker.total, end))
+            return Turn(text: s.instructions, symbol: Maneuver.symbol(s.instructions), end: before)
         }
-        let scale = sum > 0 ? tracker.total / sum : 1
-        turns = turns.map { Turn(text: $0.text, symbol: $0.symbol, end: $0.end * scale) }
-        spokenStages = []; offCount = 0; lastRefresh = Date()
+        spokenStages = []; lastRefresh = Date(); lastGood = Date(); lastTurn = -1
+        offRoute = false; coasting = false; offer = nil
         pace = r.distance > 0 ? r.expectedTravelTime / r.distance : 0
         remaining = r.distance; remainingTime = r.expectedTravelTime
         turn = turns.first; after = turns.dropFirst().first; toTurn = turn?.end ?? 0
-        passed = []; aim(turn)
+        passed = []; snapped = nil; snappedBearing = nil; aim(turn)
+        keepTime()
+    }
+
+    /// Looks after the things that can't wait for a position: tunnels, and retrying when there was no signal.
+    private func keepTime() {
+        pulse?.cancel()
+        pulse = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, self.phase == .driving else { return }
+                if let o = self.offer, o.until < Date() { self.offer = nil }
+                if !self.previewDrive { self.coast() }
+            }
+        }
+    }
+
+    private func coast() {
+        let quiet = Date().timeIntervalSince(lastGood)
+        guard quiet > 2.5, !offRoute else { return }
+        // Without the adapter, the last speed is only a fair guess for a little while.
+        guard let v = carSpeed?() ?? (quiet < 15 ? lastSpeed : nil), v > 0.5, let f = follower.coast(v) else { return }
+        coasting = true
+        show(f, speed: v)
     }
 
     private func aim(_ t: Turn?) {
@@ -270,40 +324,86 @@ import SwiftUI
 
     func update(_ l: CLLocation) {
         if phase == .arrived, onward != nil, l.speed > 5, let d = destination, (distance(to: d) ?? 0) > 150 { Task { await carryOn() }; return }
-        guard phase == .driving, let fix = tracker.update(l.coordinate) else { return }
-        if fix.offset > 50 {
+        guard phase == .driving else { return }
+        // In a tunnel iPhone falls back on phone masts, which can be a street or two out. The car's speed does better.
+        if coasting, l.horizontalAccuracy > 50 { return }
+        if l.horizontalAccuracy <= 100 { lastGood = Date(); coasting = false }
+        let v = max(0, l.speed)
+        lastSpeed = v
+        guard let fix = follower.update(l.coordinate, accuracy: max(0, l.horizontalAccuracy), course: l.course >= 0 ? l.course : nil, speed: v, at: l.timestamp.timeIntervalSince1970) else { return }
+        moves += 1
+        switch follower.status {
+        case .off:
             snapped = nil; snappedBearing = nil
-            offCount += 1
             // Car parks are often well off the mapped road, so being close to the door counts as there.
             if let d = destination, (distance(to: d) ?? .infinity) < 60 { arrive(); return }
-            // Only while moving, and not too often: Apple limits how many routes an app may ask for.
-            if offCount >= 4, !rerouting, l.speed > 2, Date().timeIntervalSince(lastReroute) > 10 { lastReroute = Date(); Task { await reroute() } }
-            return
-        }
-        offCount = 0
-        snapped = fix.offset < 25 ? fix.coordinate : nil
-        snappedBearing = fix.offset < 25 ? fix.bearing : nil
-        remaining = max(0, tracker.total - fix.along)
-        remainingTime = remaining * pace
-
-        let i = turns.firstIndex { $0.end > fix.along + 8 } ?? turns.count - 1
-        guard turns.indices.contains(i) else { return }
-        passed = tracker.slice(from: fix.along - 1500, to: fix.along)
-        if turn != turns[i] { aim(turns[i]) }
-        turn = turns[i]; after = turns.indices.contains(i + 1) ? turns[i + 1] : nil
-        toTurn = max(0, turns[i].end - fix.along)
-        announce(i, speed: max(0, l.speed))
-
-        if remaining < 35 { arrive(); return }
-        if Date().timeIntervalSince(lastRefresh) > 120, !previewDrive, let d = destination {
-            lastRefresh = Date()
-            Task { if let t = await travelTime(to: d), phase == .driving, remaining > 0 { pace = t / remaining; remainingTime = t } }
+            offRoute = true; offer = nil; arrow = []; arrowHead = []
+            // Apple limits how many routes an app may ask for, so each try without an answer waits a little longer.
+            if !rerouting, v > 2, Date().timeIntervalSince(lastReroute) > min(20, 4 + Double(failures) * 4) { lastReroute = Date(); Task { await reroute() } }
+        case .unsure:
+            snapped = nil; snappedBearing = nil
+            if let d = destination, fix.offset > 50, v < 5, (distance(to: d) ?? .infinity) < 60 { arrive() }
+        case .joining:
+            snapped = nil; snappedBearing = nil
+            guideTurn(along: 0, extra: fix.offset, speed: v)
+        case .on:
+            if turnAround || offRoute { turnAround = false; offRoute = false }
+            show(fix, speed: v)
         }
     }
+
+    /// Everything that follows from being at this point of the route.
+    private func show(_ fix: RouteTracker.Fix, speed v: Double) {
+        moves += 1
+        // Positions arrive a moment late and the map takes a second to glide there, so aim for where the car will be by then,
+        // but never around a turn it may not have taken.
+        let limit = turns.first { $0.end > fix.along + 8 }?.end ?? tracker.total
+        let ahead = tracker.position(at: max(fix.along, min(limit, fix.along + v)))
+        snapped = ahead?.coordinate ?? fix.coordinate
+        snappedBearing = ahead?.bearing ?? fix.bearing
+        remaining = max(0, tracker.total - fix.along)
+        remainingTime = remaining * pace
+        passed = tracker.slice(from: fix.along - 1500, to: max(fix.along, min(limit, fix.along + v)))
+        guideTurn(along: fix.along, extra: 0, speed: v)
+        if remaining < 35, !coasting { arrive(); return }
+        if Date().timeIntervalSince(lastRefresh) > 120, !previewDrive, remaining > 1500 { lastRefresh = Date(); Task { await checkTraffic() } }
+    }
+
+    private func guideTurn(along: Double, extra: Double, speed: Double) {
+        let i = turns.firstIndex { $0.end > along + 8 } ?? turns.count - 1
+        guard turns.indices.contains(i) else { return }
+        if turn != turns[i] || arrow.isEmpty { aim(turns[i]) }
+        turn = turns[i]; after = turns.indices.contains(i + 1) ? turns[i + 1] : nil
+        toTurn = max(0, turns[i].end - along + extra)
+        announce(i, speed: speed)
+    }
+
+    /// Brings the arrival time up to date with the traffic, and mentions another way if it's clearly quicker.
+    private func checkTraffic() async {
+        guard let d = destination, toTurn > 300 else { lastRefresh = Date().addingTimeInterval(-105); return }
+        let n = version
+        guard let found = try? await directions(to: d), n == version, phase == .driving, !offRoute, remaining > 0 else { return }
+        let l = location.location
+        let ours = found.first { RouteChoice.same(Self.points($0), as: tracker) }
+        if let t = ours?.expectedTravelTime { pace = t / remaining; remainingTime = t }
+        let others = found.filter { r in !RouteChoice.same(Self.points(r), as: tracker) && !RouteChoice.needsTurn(start: RouteTracker(points: Self.points(r)).position(at: 20)?.bearing, course: l?.course, speed: l?.speed ?? 0) }
+        guard let best = others.min(by: { $0.expectedTravelTime < $1.expectedTravelTime }), RouteChoice.isFaster(best.expectedTravelTime, than: remainingTime) else { return }
+        let saves = remainingTime - best.expectedTravelTime
+        offer = Offer(route: best, saves: saves, until: Date().addingTimeInterval(45))
+        speak?("There's another way that saves about \(Self.minutes(saves))\(best.hasTolls && route?.hasTolls != true ? ", with a toll" : "").")
+    }
+    func takeOffer() {
+        guard let o = offer, phase == .driving else { return }
+        routes = [o.route]; selected = 0; sayNext = true
+        begin(o.route)
+        if let l = location.location { update(l) }
+    }
+    func dropOffer() { offer = nil }
 
     private func arrive() {
         speak?("You have arrived at \(destination?.name ?? "your destination").\(onward.map { " I'll carry on to \($0.name) when you drive off." } ?? "")")
         stopPreview()
+        pulse?.cancel(); offRoute = false; coasting = false; offer = nil
         phase = .arrived
         guard onward == nil else { return }
         location.keepRunning(.directions, false)
@@ -322,24 +422,64 @@ import SwiftUI
     }
 
     private func announce(_ i: Int, speed: Double) {
+        if turnAround {
+            if spokenStages.insert("around").inserted { speak?("Turn around when it's safe.") }
+            return
+        }
         let far = speed > 22 ? 2000.0 : 800, mid = speed > 22 ? 600.0 : 250, near = max(45, speed * 4)
-        let text = Maneuver.spoken(turns[i].text)
-        let stage: (String, String)? = toTurn <= near ? ("now", text) : toTurn <= mid ? ("mid", "In \(Maneuver.spokenDistance(toTurn)), \(text)")
-            : toTurn <= far && toTurn > mid * 1.8 ? ("far", "In \(Maneuver.spokenDistance(toTurn)), \(text)") : nil
-        guard let (k, line) = stage, spokenStages.insert("\(i)\(k)").inserted else { return }
+        var text = Maneuver.spoken(turns[i].text)
+        // Two turns close together have to be known together, to be in the right lane.
+        if let n = after, i + 1 < turns.count - 1, n.end - turns[i].end < max(120, speed * 8) { text += ", then " + Maneuver.spoken(n.text).lowercasedFirst }
+        let moved = lastTurn >= 0 && i > lastTurn
+        lastTurn = i
+        let ahead = "In \(Maneuver.spokenDistance(toTurn)), \(text)"
+        let stage: (String, String)? = toTurn <= near ? ("now", text) : toTurn <= mid ? ("mid", ahead)
+            : toTurn <= far && toTurn > mid * 1.8 ? ("far", ahead) : nil
+        guard let (k, line) = stage else {
+            // After a change of route, say what's next whatever the distance. After a turn, say how long to settle in for.
+            if sayNext { sayNext = false; speak?(ahead) } else if moved, toTurn > 1500 { speak?("Continue for \(Maneuver.spokenDistance(toTurn)).") }
+            return
+        }
+        sayNext = false
+        guard spokenStages.insert("\(i)\(k)").inserted else { return }
         // The final "now" would talk over the arrival message.
         if k == "now", i == turns.count - 1 { return }
         speak?(line)
     }
 
+    /// A new way from here. Apple isn't told which way the car is pointing, so it likes to send it back to the missed turn.
+    /// Asking from a little further up the road as well finds ways that simply carry on.
     private func reroute() async {
-        guard let d = destination else { return }
+        guard let d = destination, let l = location.location else { return }
         rerouting = true
         defer { rerouting = false }
-        if let r = try? await directions(to: d, alternatives: false).first, phase == .driving {
-            routes = [r]; selected = 0
-            begin(r)
-        } else { offCount = 0 }
+        let n = version, v = max(0, l.speed), course = l.course
+        var found: [(route: MKRoute, cost: Double)] = []
+        func add(_ list: [MKRoute], extra: Double, onlyAhead: Bool) {
+            for r in list {
+                let t = RouteTracker(points: Self.points(r))
+                let back = RouteChoice.needsTurn(start: t.position(at: 20)?.bearing, course: course, speed: v)
+                if onlyAhead, back { continue }
+                found.append((r, RouteChoice.cost(seconds: r.expectedTravelTime + extra, needsTurn: back)))
+            }
+        }
+        if v > 4, course >= 0 {
+            let gap = min(180, max(50, v * 5)), up = RouteTracker.offset(l.coordinate, metres: gap, bearing: course)
+            async let here = try? directions(to: d)
+            async let there = try? directions(to: d, from: up)
+            let (a, b) = await (here, there)
+            add(a ?? [], extra: 0, onlyAhead: false)
+            // If the nearest road to that spot isn't the one the car is on, it's no use.
+            add((b ?? []).filter { Self.points($0).first.map { RouteTracker.metres($0, up) < 30 } ?? false }, extra: gap / v, onlyAhead: true)
+        } else { add((try? await directions(to: d)) ?? [], extra: 0, onlyAhead: false) }
+        guard n == version, phase == .driving, destination == d else { return }
+        // Back on the old route while asking: nothing to change.
+        if follower.status == .on { offRoute = false; return }
+        guard let best = found.min(by: { $0.cost < $1.cost })?.route else { failures += 1; return }
+        failures = 0
+        routes = [best]; selected = 0; sayNext = true
+        begin(best)
+        if let now = location.location { update(now) }
     }
 
     /// Drives the route on screen, so directions can be tried from the couch.
@@ -347,9 +487,24 @@ import SwiftUI
         var along = 0.0, v = 0.0
         // Keep to a believable speed for these roads: Apple's own average, plus some for open stretches.
         let top = max(12, min(29, 1.6 / max(pace, 0.01)))
+        var seen = version
         sim = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.phase == .driving else { return }
+                if seen != self.version { seen = self.version; along = 0 }
+                #if DEBUG
+                if self.missing > 0, let t = self.turn, self.toTurn < 30, t != self.turns.last, let p = self.tracker.position(at: max(0, t.end - 15)) {
+                    // Straight on past the turn until there's a new route, as a driver who missed it would.
+                    self.missing -= 1
+                    let old = self.version
+                    for i in 1...40 where old == self.version && self.phase == .driving && !Task.isCancelled {
+                        self.location.simulate(CLLocation(coordinate: RouteTracker.offset(p.coordinate, metres: Double(i) * 13, bearing: p.bearing), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, course: p.bearing, speed: 13, timestamp: Date()))
+                        if self.offRoute, self.missedFor == nil { self.missedFor = i }
+                        try? await Task.sleep(for: .seconds(1))
+                    }
+                    continue
+                }
+                #endif
                 let braking = self.toTurn < 90 && self.turn != nil
                 let target = braking ? 8.0 : min(top, 13.5 + self.toTurn / 120)
                 v += max(-2.5, min(1.8, target - v))
@@ -362,6 +517,20 @@ import SwiftUI
             }
         }
     }
+
+    #if DEBUG
+    /// For the tests: how many turns the next previewed drive should miss, and how many seconds it took to notice.
+    @ObservationIgnored var missNext = 0
+    @ObservationIgnored private var missing = 0
+    @ObservationIgnored var missedFor: Int?
+    /// Each left or right turn with how much the line really bends there, to check the turns are in the right places.
+    var bends: [(text: String, bend: Double)] {
+        turns.dropLast().compactMap { t in
+            guard let a = tracker.position(at: t.end - 25)?.bearing, let b = tracker.position(at: t.end + 25)?.bearing else { return nil }
+            return (t.text, (b - a + 540).truncatingRemainder(dividingBy: 360) - 180)
+        }
+    }
+    #endif
 
     // MARK: Extras
 

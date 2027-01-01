@@ -57,6 +57,7 @@ import SwiftUI
         if let q = value("-drive") {
             Task {
                 try? await Task.sleep(for: .seconds(4))
+                if a.contains("-miss") { app.nav.missNext = 1 }
                 if let p = await app.nav.bestMatch(q) { await app.nav.choose(p); if !a.contains("-choose") { app.nav.start(preview: true) } }
             }
         }

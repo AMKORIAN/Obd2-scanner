@@ -69,7 +69,18 @@ import SwiftUI
             try? await Task.sleep(for: .seconds(25))
             note(nav.remaining < whole - 100 && (app.speed ?? 0) > 5, "preview drives (\(Int(whole - nav.remaining)) m at \(Int(app.speed ?? 0)) km/h)")
             await nav.choose(goal); note(!app.location.simulated && !nav.previewDrive, "choosing again ends the preview")
-            nav.cancel()
+            // The turns must be where the road really bends, and the right way.
+            nav.start(); let bends = nav.bends.filter { $0.text.hasPrefix("Turn left") || $0.text.hasPrefix("Turn right") }
+            let right = bends.filter { ($0.text.hasPrefix("Turn left") ? -$0.bend : $0.bend) > 25 }
+            note(!bends.isEmpty && right.count * 10 >= bends.count * 8, "turns are where the road bends (\(right.count) of \(bends.count))")
+            await nav.choose(goal)
+            nav.missNext = 1; nav.missedFor = nil
+            let first = nav.route
+            nav.start(preview: true)
+            note(await until(240) { nav.missedFor != nil }, "notices a missed turn after \(nav.missedFor ?? -1) s")
+            note(await until(25) { nav.route !== first && !nav.offRoute }, "finds a new route: \(nav.turnAround ? "turn around" : nav.turn?.text ?? "none")")
+            let left = nav.remaining; note(await until(40) { nav.isDriving && !nav.offRoute && nav.snapped != nil && nav.remaining < left - 60 }, "and carries on along it")
+            app.nav.cancel()
         } else { note(false, "no destination, so routes and preview weren't tested") }
         app.open(.dashboard)
         await app.nearby("petrol station", "Petrol")

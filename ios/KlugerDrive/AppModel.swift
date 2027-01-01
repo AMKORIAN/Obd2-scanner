@@ -61,6 +61,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         music = MusicService(settings: settings)
         records.location = { [location] in location.location }
         trips.location = { [location] in location.location }
+        nav.carSpeed = { [obd] in obd.speedNow.map { $0 / 3.6 } }
         nav.speak = { [weak self] in guard let self, self.settings.voiceGuidance else { return }; self.speaker.say($0) }
         obd.onSpeak = { [weak self] in self?.speaker.say($0) }
         trips.onSaved = { [weak self] in self?.countTrips(); self?.remindService() }

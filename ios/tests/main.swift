@@ -128,6 +128,61 @@ do {
     var used = Set<String>(); check([RecordExport.name("x", "csv", used: &used), RecordExport.name("x", "csv", used: &used)] == ["x.csv", "x (2).csv"], "no two files share a name")
 }
 
+// Staying on a route, and noticing when the car isn't.
+do {
+    let o = CLLocationCoordinate2D(latitude: -33.86, longitude: 151.2)
+    func at(_ east: Double, _ north: Double) -> CLLocationCoordinate2D { RouteTracker.offset(RouteTracker.offset(o, metres: north, bearing: 0), metres: east, bearing: 90) }
+    /// Drives through the corners at a steady speed, one position a second, each a few metres out.
+    func drive(_ f: inout RouteFollower, _ corners: [CLLocationCoordinate2D], speed: Double = 16, noise: Double = 6, accuracy: Double = 6) -> [RouteFollower.Status] {
+        let line = RouteTracker(points: corners); var out: [RouteFollower.Status] = []; var s = 0.0, i = 0
+        while s < line.total { let p = line.position(at: s)!; _ = f.update(RouteTracker.offset(p.coordinate, metres: noise, bearing: Double(i * 77 % 360)), accuracy: accuracy, course: p.bearing, speed: speed, at: Double(i)); out.append(f.status); s += speed; i += 1 }
+        return out
+    }
+    let ell = [at(0, 0), at(0, 500), at(500, 500)]
+    var f = RouteFollower(points: ell)
+    check(Set(drive(&f, ell)).subtracting([.on, .unsure]).isEmpty && f.status == .on && f.along > 950, "taking the turn stays on the route")
+    f = RouteFollower(points: ell)
+    let missed = drive(&f, [at(0, 0), at(0, 900)]), noticed = missed.firstIndex(of: .off) ?? 999
+    check(noticed * 16 > 500 && noticed * 16 <= 500 + 16 * 5, "a missed turn is noticed within 5 seconds: \(noticed * 16 - 500) m past it")
+    f = RouteFollower(points: ell)
+    let wrong = drive(&f, [at(0, 0), at(0, 500), at(-300, 500)]), away = wrong.firstIndex(of: .off) ?? 999
+    check(away * 16 > 500 && away * 16 <= 500 + 16 * 5, "turning the wrong way too: \(away * 16 - 500) m")
+    f = RouteFollower(points: ell); _ = drive(&f, [at(0, 0), at(0, 300)])
+    let back = drive(&f, [at(0, 300), at(0, 0)]); check((back.firstIndex(of: .off) ?? 99) <= 6, "going back along the route is noticed")
+    f = RouteFollower(points: ell)
+    check(!drive(&f, [at(0, 0), at(0, 400)], noise: 45, accuracy: 70).contains(.off), "poor GPS alone doesn't change the route")
+    f = RouteFollower(points: ell); _ = drive(&f, [at(0, 0), at(0, 480)])
+    _ = f.update(at(0, 520), accuracy: 5, course: 0, speed: 3, at: 99); _ = f.update(at(10, 510), accuracy: 5, course: 90, speed: 5, at: 100)
+    check(f.status == .on, "a wide turn isn't a missed one")
+
+    // Around the block: the second street runs 60 m from the first.
+    let block = [at(0, 0), at(0, 400), at(60, 400), at(60, 0)]
+    f = RouteFollower(points: block); _ = drive(&f, [at(0, 0), at(0, 200)], noise: 20)
+    check(f.status == .on && f.along < 260, "the next street over isn't mistaken for this one: \(f.along)")
+
+    // A new route that starts behind the car, and one that starts up the road.
+    f = RouteFollower(points: [at(0, 0), at(0, -500)], turnsAround: true)
+    _ = drive(&f, [at(0, 10), at(0, 60)]); check(f.status == .joining, "turning around gets some time")
+    _ = drive(&f, [at(0, 60), at(0, -200)]); check(f.status == .on, "and is noticed when it's done")
+    f = RouteFollower(points: [at(0, 100), at(0, 600)])
+    let join = drive(&f, [at(0, 0), at(0, 300)]); check(join.first == .joining && join.last == .on && !join.contains(.off), "joins a route that starts further on")
+    f = RouteFollower(points: [at(0, 100), at(0, 600)]); check(drive(&f, [at(0, 0), at(0, -200)]).last == .off, "driving away from its start isn't joining")
+
+    // A tunnel: no positions for 300 m, then out the other side.
+    f = RouteFollower(points: [at(0, 0), at(0, 1000)]); _ = drive(&f, [at(0, 0), at(0, 320)])
+    for _ in 0..<15 { _ = f.coast(20) }
+    check(abs(f.along - 620) < 25, "carries on through a tunnel: \(f.along)")
+    _ = f.update(at(0, 660), accuracy: 10, course: 0, speed: 20, at: 200); check(f.status == .on && abs(f.along - 660) < 5, "and finds its place after it")
+    for _ in 0..<100 { _ = f.coast(20) }; check(f.along < 945, "but never arrives by guessing")
+
+    check(RouteChoice.needsTurn(start: 180, course: 10, speed: 10) && !RouteChoice.needsTurn(start: 90, course: 10, speed: 10) && !RouteChoice.needsTurn(start: 180, course: 10, speed: 1), "knows when a route starts behind")
+    check(RouteChoice.cost(seconds: 600, needsTurn: true) > RouteChoice.cost(seconds: 700, needsTurn: false) && RouteChoice.cost(seconds: 600, needsTurn: true) < RouteChoice.cost(seconds: 800, needsTurn: false), "turns around only when it's worth it")
+    check(RouteChoice.isFaster(1000, than: 1200) && !RouteChoice.isFaster(1100, than: 1200) && !RouteChoice.isFaster(3450, than: 3600), "only a clear saving is mentioned")
+    let whole = RouteTracker(points: ell)
+    check(RouteChoice.same([at(0, 100), at(0, 500), at(500, 500)], as: whole) && !RouteChoice.same([at(0, 100), at(400, 100), at(500, 500)], as: whole), "tells routes apart")
+    check(RouteTracker.turn(350, 10) == 20 && "Turn left".lowercasedFirst == "turn left", "small helpers")
+}
+
 // Fuel: receipts laid out the way the big chains print them.
 let syd = TimeZone(identifier: "Australia/Sydney")!
 let today = FuelCheck.formatter("yyyy-MM-dd HH:mm").date(from: "2026-12-26 18:00")!

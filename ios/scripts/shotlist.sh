@@ -46,3 +46,4 @@ shot hot 14 $L -hot
 shot records 12 $L -screen kluger -tab records -look night
 shot recorded 6 -land -screen kluger -tab health -look night -records
 shot recorded-sensors 6 -land -screen kluger -tab sensors -look day -records
+shot missed 75 -land -screen maps -look night -drive "Sydney Opera House" -miss

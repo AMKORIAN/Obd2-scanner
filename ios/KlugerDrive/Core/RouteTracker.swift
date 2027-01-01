@@ -25,8 +25,13 @@ struct RouteTracker {
         return d < 0 ? d + 360 : d
     }
 
-    private func project(_ c: CLLocationCoordinate2D, _ range: Range<Int>) -> (i: Int, fix: Fix)? {
-        var best: (Int, Fix)?
+    /// How far apart two directions are, from 0 to 180.
+    static func turn(_ a: Double, _ b: Double) -> Double { let d = abs(a - b).truncatingRemainder(dividingBy: 360); return min(d, 360 - d) }
+
+    /// The best spot on part of the line. Given a course and a distance to expect, it prefers the piece that runs the same way
+    /// and isn't a leap ahead, so a route that goes around a block or doubles back isn't matched to the wrong street.
+    private func project(_ c: CLLocationCoordinate2D, _ range: Range<Int>, course: Double? = nil, expected: Double? = nil) -> (i: Int, fix: Fix)? {
+        var best: (Int, Fix)?, lowest = Double.infinity
         let k = cos(c.latitude * .pi / 180)
         for i in range {
             let a = points[i], b = points[i + 1]
@@ -35,26 +40,45 @@ struct RouteTracker {
             let len = bx * bx + by * by
             let f = len > 0 ? max(0, min(1, (px * bx + py * by) / len)) : 0
             let off = hypot(px - f * bx, py - f * by) * 111_320
-            if best == nil || off < best!.1.offset {
+            let along = distances[i] + (distances[i + 1] - distances[i]) * f
+            var cost = off
+            if let h = course, Self.turn(h, Self.bearing(a, b)) > 60 { cost += 15 }
+            if let e = expected { cost += min(30, max(0, abs(along - e) - 40) * 0.1) }
+            // On a tie, as when the car has gone straight past a corner, the next piece is the one it should be on.
+            if best == nil || cost <= lowest + 0.01 {
+                lowest = min(lowest, cost)
                 let p = CLLocationCoordinate2D(latitude: a.latitude + by * f, longitude: a.longitude + (b.longitude - a.longitude) * f)
-                best = (i, Fix(along: distances[i] + (distances[i + 1] - distances[i]) * f, offset: off, coordinate: p, bearing: Self.bearing(a, b)))
+                best = (i, Fix(along: along, offset: off, coordinate: p, bearing: Self.bearing(a, b)))
             }
         }
         return best
     }
 
     /// Looks just ahead first, so a route that crosses itself doesn't jump; falls back to the whole line.
-    mutating func update(_ c: CLLocationCoordinate2D) -> Fix? {
+    mutating func update(_ c: CLLocationCoordinate2D, course: Double? = nil, expected: Double? = nil) -> Fix? {
         guard points.count > 1 else { return nil }
         let last = points.count - 1
         var end = cursor
         while end < last, distances[end] < distances[cursor] + 600 { end += 1 }
-        let near = project(c, max(0, cursor - 2)..<max(end, min(cursor + 1, last)))
+        let near = project(c, max(0, cursor - 2)..<max(end, min(cursor + 1, last)), course: course, expected: expected)
         if let n = near, n.fix.offset < 40 { cursor = n.i; return n.fix }
-        guard let any = project(c, 0..<last) else { return nil }
-        if any.fix.offset < 40 { cursor = any.i; return any.fix }
+        guard let any = project(c, 0..<last, course: course) else { return nil }
+        // Further off, only a piece that runs the way the car is going counts: crossing the route isn't being back on it.
+        if any.fix.offset < 40, course.map({ Self.turn($0, any.fix.bearing) < 50 }) ?? true { cursor = any.i; return any.fix }
+        if course != nil, let n = near { return n.fix }
         return near.map { $0.fix.offset < any.fix.offset ? $0.fix : any.fix } ?? any.fix
     }
+
+    /// Moves on without a position, as in a tunnel.
+    mutating func move(to along: Double) { cursor = max(0, min(points.count - 2, (distances.firstIndex { $0 > along } ?? points.count - 1) - 1)) }
+
+    /// How far along the line a point is, looking only near where it should be.
+    func along(_ c: CLLocationCoordinate2D, near guess: Double, within: Double = 300) -> Double? {
+        guard let lo = distances.firstIndex(where: { $0 >= guess - within }), let hi = distances.lastIndex(where: { $0 <= guess + within }), hi > lo else { return nil }
+        return project(c, lo..<hi, expected: guess).flatMap { $0.fix.offset < 25 ? $0.fix.along : nil }
+    }
+    /// Distance from the line, wherever on it.
+    func distance(from c: CLLocationCoordinate2D) -> Double { points.count > 1 ? project(c, 0..<(points.count - 1))?.fix.offset ?? .infinity : .infinity }
 
     /// The piece of the line between two distances along it.
     func slice(from a: Double, to b: Double) -> [CLLocationCoordinate2D] {
@@ -75,6 +99,8 @@ struct RouteTracker {
         return (.init(latitude: a.latitude + (b.latitude - a.latitude) * f, longitude: a.longitude + (b.longitude - a.longitude) * f), Self.bearing(a, b))
     }
 }
+
+extension String { var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() } }
 
 enum Maneuver {
     static func symbol(_ text: String) -> String {

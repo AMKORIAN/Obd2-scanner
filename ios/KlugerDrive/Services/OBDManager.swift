@@ -66,6 +66,9 @@ struct CarAlert: Identifiable, Equatable {
     var simulator: SimTransport? { transport as? SimTransport }
     func value(_ k: String) -> Double? { readings[k] }
 
+    /// The real car's speed in km/h, if it was read in the last few seconds.
+    var speedNow: Double? { isLive && !isDemo && Date().timeIntervalSince(lastReading) < 3 ? readings["speed"] : nil }
+
     @ObservationIgnored private var lastReading = Date.distantPast
     /// True once the car has answered in the last few seconds. iOS can pause the app, and then the readings are old.
     /// Waits a little for new ones, and for the reading named by `key` if the car has it.

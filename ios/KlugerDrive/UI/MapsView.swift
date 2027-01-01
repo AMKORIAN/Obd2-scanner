@@ -51,6 +51,7 @@ struct DriveMap: View {
         }
         .onMapCameraChange(frequency: .onEnd) { moved($0.camera) }
         .onChange(of: app.location.location) { track() }
+        .onChange(of: nav.moves) { if nav.coasting { track() } }
         .onChange(of: following) { if following { track(quick: true) } }
         .onChange(of: flat) { track(quick: true) }
         .onChange(of: calm) { track(quick: true) }
@@ -133,6 +134,10 @@ struct DriveMap: View {
         // Closer in as a turn comes up, but never so close that the turn itself is out of view.
         return min(560 + v * 36, max(420, nav.toTurn * (tall ? 6 : 4)))
     }
+    /// Off the route the same head start applies: where the car will be once the map has caught up.
+    private func drawn(_ l: CLLocation) -> CLLocationCoordinate2D {
+        app.nav.isDriving && l.speed > 2 && l.course >= 0 && -l.timestamp.timeIntervalSinceNow < 3 ? RouteTracker.offset(l.coordinate, metres: l.speed, bearing: l.course) : l.coordinate
+    }
     private func track(quick: Bool = false) {
         guard following, let l = app.location.location else { return }
         // Fingers are on the map: moving it now would pull it out from under them.
@@ -140,7 +145,7 @@ struct DriveMap: View {
         let nav = app.nav
         aimed = distance(l) * zoom
         // Straight down while driving: tilted, tall buildings hide the route just after a turn.
-        let cam = MapCamera(centerCoordinate: nav.snapped ?? l.coordinate, distance: aimed, heading: flat ? 0 : heading, pitch: flat || calm || nav.isDriving ? 0 : 42)
+        let cam = MapCamera(centerCoordinate: nav.snapped ?? drawn(l), distance: aimed, heading: flat ? 0 : heading, pitch: flat || calm || nav.isDriving ? 0 : 42)
         if !placed { placed = true; camera = .camera(cam) }
         else if quick { withAnimation(.easeInOut(duration: 0.5)) { camera = .camera(cam) } }
         // On a hot phone the map moves in short steps, so it can rest in between.
@@ -378,7 +383,11 @@ struct MapPane: View {
                         Button { Task { await nav.carryOn() } } label: { ButtonFace(title: "Carry on to \(o.name)", filled: true, wide: true) }.buttonStyle(Press())
                         PillButton("End trip") { nav.cancel() }
                     } else { PillButton("Done", filled: true) { nav.cancel() } }
-                } else { TurnCard(small: home) }
+                } else {
+                    TurnCard(small: home)
+                    if nav.coasting { Label("No GPS here. Following the car's speed.", systemImage: "location.slash").font(.system(size: 14)).foregroundStyle(c.ink).padding(.horizontal, 12).padding(.vertical, 8).panel(12) }
+                    if let o = nav.offer { OfferCard(offer: o) }
+                }
                 Spacer(minLength: 0)
                 if nav.isDriving { TripBar() }
             }.frame(maxWidth: tall ? .infinity : side)
@@ -416,19 +425,37 @@ struct TurnCard: View {
         let nav = app.nav
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: small ? 10 : 15) {
-                Image(systemName: nav.turn?.symbol ?? "arrow.up").font(.system(size: small ? 36 : 42, weight: .semibold)).frame(width: small ? 44 : 52)
+                Image(systemName: nav.offRoute ? "arrow.triangle.2.circlepath" : nav.turnAround ? "arrow.uturn.down" : nav.turn?.symbol ?? "arrow.up").font(.system(size: small ? 36 : 42, weight: .semibold)).frame(width: small ? 44 : 52)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(nav.rerouting ? "Finding a new way" : Maneuver.distance(nav.toTurn)).font(.dial(small ? 28 : 32, .semibold)).contentTransition(.numericText())
-                    Text(nav.turn?.text ?? "Follow the route").font(.system(size: small ? 17 : 19, weight: .medium)).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
+                    Text(nav.offRoute ? "New route" : nav.turnAround ? "Turn around" : Maneuver.distance(nav.toTurn)).font(.dial(small ? 28 : 32, .semibold)).contentTransition(.numericText())
+                    Text(nav.offRoute ? (nav.rerouting ? "Finding the best way from here" : "Keep driving while I look for one") : nav.turnAround ? "When it's safe" : nav.turn?.text ?? "Follow the route").font(.system(size: small ? 17 : 19, weight: .medium)).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }.padding(small ? 11 : 16)
-            if let a = nav.after, !small || nav.toTurn < 400 {
+            if let a = nav.after, !nav.offRoute, !nav.turnAround, !small || nav.toTurn < 400 {
                 HStack(spacing: 8) { Text("Then"); Image(systemName: a.symbol).fontWeight(.bold); Text(a.text).lineLimit(1) }
                     .font(.system(size: 14)).padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.18))
             }
         }
         .foregroundStyle(.white).background(Color(hex: 0x2B57D0)).clipShape(.rect(cornerRadius: small ? 16 : 18, style: .continuous)).shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+    }
+}
+
+/// Another way that's clearly quicker right now. It goes by itself if it's ignored.
+struct OfferCard: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var c
+    let offer: Navigator.Offer
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Saves \(Navigator.short(offer.saves))").font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink)
+                Text("via \(offer.route.name)\(offer.route.hasTolls ? " · Tolls" : "")").font(.system(size: 14)).foregroundStyle(c.dim)
+            }.lineLimit(1)
+            Spacer(minLength: 0)
+            PillButton("Go", filled: true) { app.nav.takeOffer() }
+            Button { app.nav.dropOffer() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(c.dim).frame(width: 40, height: 46) }.buttonStyle(Press()).accessibilityLabel("Stay on this route")
+        }.padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 6).panel(16)
     }
 }
 
