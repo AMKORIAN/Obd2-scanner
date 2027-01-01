@@ -57,7 +57,11 @@ import SwiftUI
     @ObservationIgnored private var follower = RouteFollower(points: [])
     private var tracker: RouteTracker { follower.tracker }
     @ObservationIgnored private var pulse: Task<Void, Never>?
-    @ObservationIgnored private var lastGood = Date(), lastSpeed = 0.0, lastTurn = -1, sayNext = false, failures = 0
+    @ObservationIgnored private var lastGood = Date()
+    @ObservationIgnored private var lastSpeed = 0.0
+    @ObservationIgnored private var lastTurn = -1
+    @ObservationIgnored private var sayNext = false
+    @ObservationIgnored private var failures = 0
     /// Changes with every new route, so the previewed drive knows to start from its beginning.
     @ObservationIgnored private var version = 0
     @ObservationIgnored private var turns: [Turn] = []
