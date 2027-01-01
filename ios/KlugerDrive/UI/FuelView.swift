@@ -164,6 +164,7 @@ struct FuelPrices: View {
     @State private var chosen: String?
     @State private var camera: MapCameraPosition = .automatic
     @State private var framed = false
+    @State private var shown: MapCamera?
     /// Metres to a point on screen, to tell which labels would cover each other.
     @State private var scale = 45.0
     @State private var height = 0.0
@@ -240,10 +241,21 @@ struct FuelPrices: View {
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll)).mapControls {}
-        .onMapCameraChange(frequency: .onEnd) { m in if height > 0 { scale = m.region.span.latitudeDelta * 111_320 / height } }
+        .onMapCameraChange(frequency: .onEnd) { m in shown = m.camera; if height > 0 { scale = m.region.span.latitudeDelta * 111_320 / height } }
         .background { GeometryReader { g in Color.clear.onAppear { height = g.size.height }.onChange(of: g.size.height) { _, h in height = h } } }
         .clipShape(.rect(cornerRadius: 18, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            VStack(spacing: 0) { zoomButton("plus", "Zoom in", 0.5); zoomButton("minus", "Zoom out", 2) }.panel(16).shadow(color: .black.opacity(0.2), radius: 8, y: 3).padding(10)
+        }
         .onAppear { frame() }.onChange(of: app.location.location) { if !framed { frame() } }
+    }
+    private func zoomButton(_ symbol: String, _ label: String, _ k: Double) -> some View {
+        Button {
+            guard let s = shown else { return }
+            let next = MapCamera(centerCoordinate: s.centerCoordinate, distance: min(400_000, max(500, s.distance * k)), heading: s.heading, pitch: s.pitch)
+            shown = next   // So quick taps add up instead of waiting for the map to settle.
+            withAnimation(.easeInOut(duration: 0.3)) { camera = .camera(next) }
+        } label: { Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(c.ink).frame(width: 50, height: 48).contentShape(.rect) }.buttonStyle(Press()).accessibilityLabel(label)
     }
     private func tag(_ v: Servo, _ best: Bool) -> some View {
         let on = chosen == v.id, fill = on ? c.fill : best ? Color(hex: 0x147A4B) : Color.white, ink = on || best ? Color.white : Color(hex: 0x171A20)
