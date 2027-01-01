@@ -562,6 +562,13 @@ import SwiftUI
         m.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: walking ? MKLaunchOptionsDirectionsModeWalking : MKLaunchOptionsDirectionsModeDriving])
     }
 
+    /// Hands the trip to the Google Maps app or, if it isn't installed, to its website.
+    func openInGoogleMaps(_ p: Place) {
+        let to = "\(p.latitude),\(p.longitude)"
+        guard let app = URL(string: "comgooglemaps://?daddr=\(to)&directionsmode=driving"), let web = URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(to)&travelmode=driving") else { return }
+        UIApplication.shared.open(UIApplication.shared.canOpenURL(app) ? app : web)
+    }
+
     static func minutes(_ t: TimeInterval) -> String {
         let m = max(1, Int((t / 60).rounded()))
         let rest = m % 60, r = "\(rest) minute\(rest == 1 ? "" : "s")"

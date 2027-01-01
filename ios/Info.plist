@@ -25,6 +25,7 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>spotify</string>
+		<string>comgooglemaps</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>

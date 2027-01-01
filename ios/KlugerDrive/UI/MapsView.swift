@@ -261,7 +261,7 @@ struct MapPane: View {
                 Toggle("Satellite", systemImage: "globe.asia.australia", isOn: $satellite)
                 Toggle("Keep north up", systemImage: "location.north.line", isOn: $flat)
                 Toggle("Spoken directions", systemImage: "speaker.wave.2", isOn: Binding { app.settings.voiceGuidance } set: { app.settings.voiceGuidance = $0; if !$0 { app.speaker.stop() } })
-                if let d = app.nav.destination { Button("Open in Apple Maps", systemImage: "arrow.up.forward.app") { app.nav.openInAppleMaps(d) } }
+                if let d = app.nav.destination { Button("Open in Apple Maps", systemImage: "arrow.up.forward.app") { app.nav.openInAppleMaps(d) }; Button("Open in Google Maps", systemImage: "arrow.up.forward.app") { app.nav.openInGoogleMaps(d) } }
             } label: { mapSymbol("ellipsis") }.accessibilityLabel("Map options")
         }.panel(16).shadow(color: .black.opacity(0.2), radius: 8, y: 3)
     }
@@ -547,6 +547,7 @@ struct RouteChooser: View {
                     if let d = nav.destination {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 7) {
+                                PillButton("Google Maps", "arrow.up.forward.app") { nav.openInGoogleMaps(d) }
                                 PillButton("Apple Maps", "arrow.up.forward.app") { nav.openInAppleMaps(d) }
                                 if #available(iOS 18, *), let m = nav.item { PillButton("Details", "info.circle") { details = m } }
                                 if let n = nav.item?.phoneNumber { PillButton("Call", "phone") { Phone.call(n) } }
