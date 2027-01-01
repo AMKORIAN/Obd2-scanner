@@ -168,6 +168,14 @@ do {
     let join = drive(&f, [at(0, 0), at(0, 300)]); check(join.first == .joining && join.last == .on && !join.contains(.off), "joins a route that starts further on")
     f = RouteFollower(points: [at(0, 100), at(0, 600)]); check(drive(&f, [at(0, 0), at(0, -200)]).last == .off, "driving away from its start isn't joining")
 
+    // Starts up the road, turns around there and comes back along the other side, 12 m away.
+    let median = [at(0, 180), at(0, 400), at(12, 400), at(12, -400)]
+    f = RouteFollower(points: median)
+    let up = drive(&f, [at(0, 0), at(0, 390)], speed: 10, noise: 2)
+    check(up.first == .joining && up.last == .on && !up.contains(.off) && abs(f.along - 200) < 25, "the way back isn't mistaken for the way there: \(f.along)")
+    check(!drive(&f, [at(0, 390), at(0, 400), at(12, 400), at(12, 0)], speed: 10, noise: 2).contains(.off) && f.along > 580, "and it follows the turn: \(f.along)")
+    f = RouteFollower(points: ell); check(drive(&f, [at(200, 400), at(200, 500), at(480, 500)]).last == .on && f.along > 900, "joins part-way along, as from a car park: \(f.along)")
+
     // A tunnel: no positions for 300 m, then out the other side.
     f = RouteFollower(points: [at(0, 0), at(0, 1000)]); _ = drive(&f, [at(0, 0), at(0, 320)])
     for _ in 0..<15 { _ = f.coast(20) }

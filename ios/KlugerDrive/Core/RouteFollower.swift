@@ -16,14 +16,14 @@ struct RouteFollower {
     /// The route starts the other way, so the driver has to turn around first.
     let turnsAround: Bool
     private var doubt = 0, backwards = 0, closest = Double.infinity, leaving = 0
-    private var last: Double?, began: Double?
+    private var last: Double?, nearing: Double?, toStart = Double.infinity
 
     init(points: [CLLocationCoordinate2D], turnsAround: Bool = false) { tracker = RouteTracker(points: points); self.turnsAround = turnsAround }
 
     /// `t` is in seconds. `course` is ignored at walking pace, where it's mostly noise.
     mutating func update(_ c: CLLocationCoordinate2D, accuracy: Double, course: Double?, speed: Double, at t: Double) -> RouteTracker.Fix? {
         let dt = last.map { min(5, max(0, t - $0)) } ?? 1
-        last = t; began = began ?? t
+        last = t
         let way = speed > 3 && (course ?? -1) >= 0 ? course : nil
         guard let f = tracker.update(c, course: way, expected: status == .joining ? nil : along + speed * dt) else { return nil }
         let room = min(60, max(25, accuracy * 1.2 + 12))
@@ -33,8 +33,12 @@ struct RouteFollower {
 
         if status == .joining {
             if f.offset <= room, bend < 100 { status = .on; along = f.along; doubt = 0; backwards = 0; return f }
-            // Heading away from where the route starts.
-            if f.offset <= room { if t - began! > (turnsAround ? 25 : 6) { status = .off } }
+            // That was some other piece, such as the way back along the same road. Keep looking from the start.
+            tracker.move(to: 0)
+            let d = tracker.points.first.map { RouteTracker.metres(c, $0) } ?? 0
+            if nearing == nil || d < toStart - 3 { nearing = t; toStart = d }
+            // Beside the route, going the wrong way and no longer getting closer to where it starts.
+            if f.offset <= room { if t - nearing! > (turnsAround ? 25 : 6) { status = .off } }
             else {
                 closest = min(closest, f.offset)
                 leaving = speed > 3 && f.offset > closest + 60 ? leaving + 1 : 0
