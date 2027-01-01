@@ -361,7 +361,7 @@ import SwiftUI
         moves += 1
         // Positions arrive a moment late and the map takes a second to glide there, so aim for where the car will be by then,
         // but never around a turn it may not have taken.
-        let limit = turns.first { $0.end > fix.along + 8 }?.end ?? tracker.total
+        let limit = turns.first { $0.end > fix.along - Self.taken }?.end ?? tracker.total
         let ahead = tracker.position(at: max(fix.along, min(limit, fix.along + v)))
         snapped = ahead?.coordinate ?? fix.coordinate
         snappedBearing = ahead?.bearing ?? fix.bearing
@@ -373,8 +373,12 @@ import SwiftUI
         if Date().timeIntervalSince(lastRefresh) > 120, !previewDrive, remaining > 1500 { lastRefresh = Date(); Task { await checkTraffic() } }
     }
 
+    /// A turn counts as taken this many metres into the next road. At the corner itself the car may still be going straight on,
+    /// and then the turn after it would be the wrong thing to show or say.
+    private static let taken = 12.0
+
     private func guideTurn(along: Double, extra: Double, speed: Double) {
-        let i = turns.firstIndex { $0.end > along + 8 } ?? turns.count - 1
+        let i = turns.firstIndex { $0.end > along - Self.taken } ?? turns.count - 1
         guard turns.indices.contains(i) else { return }
         if turn != turns[i] || arrow.isEmpty { aim(turns[i]) }
         turn = turns[i]; after = turns.indices.contains(i + 1) ? turns[i + 1] : nil
@@ -441,7 +445,12 @@ import SwiftUI
             : toTurn <= far && toTurn > mid * 1.8 ? ("far", ahead) : nil
         guard let (k, line) = stage else {
             // After a change of route, say what's next whatever the distance. After a turn, say how long to settle in for.
-            if sayNext { sayNext = false; speak?(ahead) } else if moved, toTurn > 1500 { speak?("Continue for \(Maneuver.spokenDistance(toTurn)).") }
+            if sayNext {
+                sayNext = false; speak?(ahead)
+                // Said just now, so not again in a moment.
+                spokenStages.insert("\(i)far")
+                if toTurn < mid * 1.5 { spokenStages.insert("\(i)mid") }
+            } else if moved, toTurn > 1500 { speak?("Continue for \(Maneuver.spokenDistance(toTurn)).") }
             return
         }
         sayNext = false
