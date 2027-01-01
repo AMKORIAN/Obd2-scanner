@@ -212,6 +212,8 @@ do {
     check(bad.score <= 55 && (bad.quality?.score(.braking) ?? 100) < 35, "a rough one scores low: \(bad.score)")
     check((once.quality?.score(.braking) ?? 0) >= 65 && once.score < good.score, "one hard stop costs a little: \(once.quality?.score(.braking) ?? 0)")
     check(good.quality?.toWorkOn == nil && bad.quality?.toWorkOn == .braking, "says what to work on")
+    let firm = city(2.4, 2.9)
+    check(firm.km > 1 && !firm.praise.contains { $0.contains("braking") || $0.contains("Progressive") } && good.praise.contains { $0.contains("well-anticipated") }, "praise agrees with the scores: \(firm.praise)")
     check((city(1, 1.1, pumping: true).quality?.score(.smoothness) ?? 100) < 60 && (good.quality?.score(.smoothness) ?? 0) >= 85, "pumping the pedal shows")
     check((city(3.3, 1.4, coolant: 40).quality?.score(.engine) ?? 100) < 70 && good.quality?.score(.engine) == 100, "pushing a cold engine shows")
     check((city(1, 1.1, limit: 50).quality?.score(.speed) ?? 100) < 50 && good.quality?.score(.speed) == 100, "so does going over the set speed")

@@ -120,11 +120,13 @@ struct TripSummary: Codable, Hashable {
     var praise: [String] {
         guard km > 1 else { return [] }
         func none(_ t: DriveEventType...) -> Bool { t.allSatisfy { counts[$0.rawValue] == nil } }
+        // Where a part was measured, it decides. Otherwise the praise could contradict the score beside it.
+        func well(_ p: DriveQuality.Part) -> Bool { (quality?.overall == nil ? nil : quality?.score(p)).map { $0 >= 85 } ?? true }
         var g: [String] = []
         if let q = quality, let b = q.best { g.append("Best at \(b.rawValue.lowercased())") }
-        if none(.harshBrake) { g.append("Smooth, well-anticipated braking") }
-        if none(.harshAccel, .fullThrottle) { g.append("Progressive acceleration") }
-        if none(.speeding) { g.append("Kept to your speed limit") }
+        if none(.harshBrake), well(.braking) { g.append("Smooth, well-anticipated braking") }
+        if none(.harshAccel, .fullThrottle), well(.acceleration) { g.append("Progressive acceleration") }
+        if none(.speeding), well(.speed) { g.append("Kept to your speed limit") }
         if none(.coldRev, .coldLoad) { g.append("Gentle while the engine warmed up") }
         if none(.overRev) { g.append("Stayed out of the high-rev zone") }
         return g
