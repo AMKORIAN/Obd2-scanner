@@ -384,7 +384,7 @@ struct MapPane: View {
                         PillButton("End trip") { nav.cancel() }
                     } else { PillButton("Done", filled: true) { nav.cancel() } }
                 } else {
-                    TurnCard(small: home)
+                    TurnCard(small: home).frame(width: tall ? nil : max(225, side * 0.7))   // Narrower than the cards below, to leave the roads in view.
                     if nav.coasting { Label("No GPS here. Following the car's speed.", systemImage: "location.slash").font(.system(size: 14)).foregroundStyle(c.ink).padding(.horizontal, 12).padding(.vertical, 8).panel(12) }
                     if let o = nav.offer { OfferCard(offer: o) }
                 }
@@ -424,20 +424,20 @@ struct TurnCard: View {
     var body: some View {
         let nav = app.nav
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: small ? 10 : 15) {
-                Image(systemName: nav.offRoute ? "arrow.triangle.2.circlepath" : nav.turnAround ? "arrow.uturn.down" : nav.turn?.symbol ?? "arrow.up").font(.system(size: small ? 36 : 42, weight: .semibold)).frame(width: small ? 44 : 52)
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: nav.offRoute ? "arrow.triangle.2.circlepath" : nav.turnAround ? "arrow.uturn.down" : nav.turn?.symbol ?? "arrow.up").font(.system(size: 29, weight: .semibold)).frame(width: 36)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(nav.offRoute ? "New route" : nav.turnAround ? "Turn around" : Maneuver.distance(nav.toTurn)).font(.dial(small ? 28 : 32, .semibold)).contentTransition(.numericText())
-                    Text(nav.offRoute ? (nav.rerouting ? "Finding the best way from here" : "Keep driving while I look for one") : nav.turnAround ? "When it's safe" : nav.turn?.text ?? "Follow the route").font(.system(size: small ? 17 : 19, weight: .medium)).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
+                    Text(nav.offRoute ? "New route" : nav.turnAround ? "Turn around" : Maneuver.distance(nav.toTurn)).font(.dial(25, .semibold)).contentTransition(.numericText())
+                    Text(nav.offRoute ? (nav.rerouting ? "Finding the best way from here" : "Keep driving while I look for one") : nav.turnAround ? "When it's safe" : nav.turn?.text ?? "Follow the route").font(.system(size: 15.5, weight: .medium)).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-            }.padding(small ? 11 : 16)
+            }.padding(.horizontal, 11).padding(.vertical, 8)
             if let a = nav.after, !nav.offRoute, !nav.turnAround, !small || nav.toTurn < 400 {
-                HStack(spacing: 8) { Text("Then"); Image(systemName: a.symbol).fontWeight(.bold); Text(a.text).lineLimit(1) }
-                    .font(.system(size: 14)).padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.18))
+                HStack(spacing: 8) { Text("Then"); Image(systemName: a.symbol).fontWeight(.bold); Text(a.text).lineLimit(1).minimumScaleFactor(0.75) }
+                    .font(.system(size: 13)).padding(.horizontal, 12).padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.18))
             }
         }
-        .foregroundStyle(.white).background(Color(hex: 0x2B57D0)).clipShape(.rect(cornerRadius: small ? 16 : 18, style: .continuous)).shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+        .foregroundStyle(.white).background(Color(hex: 0x2B57D0)).clipShape(.rect(cornerRadius: 14, style: .continuous)).shadow(color: .black.opacity(0.25), radius: 10, y: 4)
     }
 }
 
