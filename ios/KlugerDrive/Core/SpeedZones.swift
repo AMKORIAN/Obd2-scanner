@@ -110,11 +110,13 @@ struct SpeedLimitFinder {
                 guard off < 28 else { continue }
                 // The lines don't say which way the traffic goes, so either direction along one will do.
                 let t = RouteTracker.turn(course, RouteTracker.bearing(a, b)), angle = min(t, 180 - t)
-                guard angle < 35 else { continue }
+                guard angle < 28 else { continue }
                 if l.kind == .school { if off < school?.off ?? 20 { school = (off, l) }; continue }
                 var cost = off + angle * 0.4
                 // Staying put is likelier than a change, and a motorway likelier than the lane beside it for a car doing 100.
                 if l.speed == limit.map({ $0.school ? base : $0.kmh }) { cost -= 6 }
+                // Shared paths run beside the real road, and a changing sign stands for the whole stretch.
+                if l.kind == .shared { cost += 12 } else if l.kind == .variable { cost -= 4 }
                 cost += max(0, kmh - Double(l.speed) - 10) * 0.3
                 if cost < best?.cost ?? .infinity { best = (cost, l) }
             }
@@ -130,14 +132,20 @@ struct SpeedLimitFinder {
             // Passing a side street or going under a bridge can match once, but not three times running.
             let times = next?.speed == b.speed ? (next?.times ?? 0) + 1 : 1
             next = (b.speed, times)
-            if times >= 3 { base = b.speed; next = nil }
+            if times >= (speed > 17 ? 3 : 4) { base = b.speed; next = nil }
         }
-        var now = Limit(kmh: base, variable: b.kind == .variable)
+        // Some motorways have no posted limit in the data, only the 50 of the streets around them. Traffic well above that gives it away,
+        // and then it's better to say nothing than to be wrong.
+        if b.kind == .usual, b.speed == base { if kmh > Double(base) + 12 { tooFast += 1 } else if !doubted { tooFast = 0 } } else { tooFast = 0; doubted = false }
+        if tooFast >= 4 { doubted = true }
+        if doubted { limit = nil; return nil }
+        steady = b.kind == .variable ? 0 : steady + 1
+        var now = Limit(kmh: base, variable: steady < 5)
         if let s = school?.line, s.speed < base, SchoolDays.isOn(date, hours: zones.hours.indices.contains(s.hours) ? zones.hours[s.hours] : zones.hours[0]) { now.kmh = s.speed; now.school = true }
         limit = now
         return now
     }
-    private var base = 0
+    private var base = 0, tooFast = 0, doubted = false, steady = 5
 }
 
 /// When the school zones in NSW are on. From the Department of Education's calendar, including the days only teachers are there,

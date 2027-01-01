@@ -342,6 +342,16 @@ do {
     for i in 0..<6 { _ = f.update(at(600, Double(i) * 15), accuracy: 8, course: 0, speed: 15, at: sunday, zones: zones) }
     check(f.limit == nil, "off the known roads it says nothing")
 
+    // A motorway the data only knows by the 50 around it, and a sign that can change on top of a fixed one.
+    let gaps = SpeedZones(pack([(0, 50, [at(0, 0), at(0, 1400)]), (1, 60, [at(600, 0), at(600, 1400)]), (5, 60, [at(602, 300), at(602, 900)]), (4, 10, [at(606, 0), at(606, 1400)])]))!
+    func along(_ east: Double, _ v: Double) -> [SpeedLimitFinder.Limit?] {
+        var f = SpeedLimitFinder()
+        return (0..<Int(1300 / v)).map { f.update(at(east, Double($0) * v), accuracy: 8, course: 0, speed: v, at: sunday, zones: gaps) }
+    }
+    check(along(0, 22).dropFirst(5).allSatisfy { $0 == nil } && along(0, 15).allSatisfy { $0?.kmh == 50 }, "doubts a usual 50 when the traffic is doing 80, not 54")
+    let signs = along(604, 15)
+    check(signs.allSatisfy { $0?.kmh == 60 } && zip(signs, signs.dropFirst()).filter { $0 != $1 }.count == 2, "a shared path isn't the road, and a changing sign doesn't flicker")
+
     func on(_ s: String) -> Bool { SchoolDays.isOn(iso.date(from: s)!, hours: [480, 570, 870, 960]) }
     check(on("2027-02-08T09:29:00+11:00") && !on("2027-02-08T09:30:00+11:00") && on("2027-07-19T15:00:00+10:00") && on("2027-12-20T15:59:00+11:00"), "school hours, teachers' days included")
     check(!on("2027-01-04T08:30:00+11:00") && !on("2027-06-14T08:30:00+10:00") && !on("2027-04-15T08:30:00+10:00") && !on("2027-03-29T08:30:00+11:00"), "not in holidays")
