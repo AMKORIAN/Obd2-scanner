@@ -32,7 +32,15 @@ struct Shell: View {
         .sheet(item: $app.draft) { MessageSheet(draft: $0).ignoresSafeArea() }
     }
 
-    @ViewBuilder private var content: some View {
+    /// The next turn has a strip of its own under the page, so it never sits on top of a button.
+    private var content: some View {
+        let strip = app.nav.isDriving && ![.maps, .dashboard, .headup].contains(app.screen)
+        return VStack(spacing: 0) {
+            page
+            if strip { TurnStrip().padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 6) }
+        }
+    }
+    @ViewBuilder private var page: some View {
         ZStack {
             switch app.screen {
             case .dashboard, .headup: DashboardView()
@@ -52,7 +60,6 @@ struct Shell: View {
         .id(app.screen)
         .transition(.scale(scale: 0.94).combined(with: .opacity))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .top) { if app.nav.isDriving, ![.maps, .dashboard, .headup].contains(app.screen) { TurnPill().padding(.top, 8) } }
     }
 }
 
@@ -128,20 +135,21 @@ struct AppGrid: View {
     }
 }
 
-/// Next turn, shown over other apps.
-struct TurnPill: View {
+/// The next turn, below whatever page is open. Tap it for the map.
+struct TurnStrip: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        if let t = app.nav.turn {
-            Button { app.open(.maps) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: t.symbol).font(.system(size: 19, weight: .medium))
-                    Text(Maneuver.distance(app.nav.toTurn)).font(.dial(17))
-                    Text(t.text).font(.system(size: 15)).lineLimit(1).opacity(0.9)
-                }.foregroundStyle(.white).padding(.horizontal, 18).frame(height: 44).frame(maxWidth: 420).fixedSize(horizontal: false, vertical: true)
-                    .background(Color(hex: 0x3E6AE1), in: .rect(cornerRadius: 12, style: .continuous)).shadow(color: .black.opacity(0.35), radius: 10, y: 3)
-            }.buttonStyle(Press()).padding(.horizontal, 16)
-        }
+        let nav = app.nav
+        Button { app.open(.maps) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: nav.offRoute ? "arrow.triangle.2.circlepath" : nav.turnAround ? "arrow.uturn.down" : nav.turn?.symbol ?? "arrow.up").font(.system(size: 18, weight: .semibold))
+                Text(nav.offRoute ? "New route" : nav.turnAround ? "Turn around" : Maneuver.distance(nav.toTurn)).font(.dial(17)).fixedSize()
+                Text(nav.offRoute ? "Finding the best way from here" : nav.turnAround ? "When it's safe" : nav.turn?.text ?? "Follow the route").font(.system(size: 15)).lineLimit(1).minimumScaleFactor(0.85).opacity(0.9)
+                Spacer(minLength: 0)
+                Image(systemName: "map").font(.system(size: 15)).opacity(0.8)
+            }.foregroundStyle(.white).padding(.horizontal, 16).frame(maxWidth: .infinity).frame(height: 40)
+                .background(Color(hex: 0x2B57D0), in: .rect(cornerRadius: 12, style: .continuous)).contentShape(.rect)
+        }.buttonStyle(Press()).accessibilityHint("Opens the map")
     }
 }
 
