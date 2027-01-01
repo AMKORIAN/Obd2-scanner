@@ -35,6 +35,8 @@ enum Appearance: String, Codable, CaseIterable { case auto = "Automatic", day = 
     /// Identifies this app to Spotify. Not a password: Spotify shows it to anyone who signs in.
     var spotifyID = Store.load("spotifyID", "") { didSet { Store.save("spotifyID", spotifyID) } }
     var fuelKind = Store.load("fuelKind", FuelKind.u91) { didSet { Store.save("fuelKind", fuelKind) } }
+    /// Starts the music whenever the phone joins the car's Bluetooth audio, even if the app was already open in the background.
+    var playInCar = Store.load("playInCar", true) { didSet { Store.save("playInCar", playInCar) } }
     var autoPlay = Store.load("autoPlay", true) { didSet { Store.save("autoPlay", autoPlay) } }
     var speedLimit = Store.load("speedLimit", 110.0) { didSet { Store.save("speedLimit", speedLimit) } }
     var voiceGuidance = Store.load("voiceGuidance", true) { didSet { Store.save("voiceGuidance", voiceGuidance) } }

@@ -97,6 +97,7 @@ do {
 func starts(automatic: Bool = true, remembered: Bool = true, onPurpose: Bool = false, demo: Bool = false, busy: Bool = false) -> Bool { ConnectRule.shouldStart(automatic: automatic, remembered: remembered, onPurpose: onPurpose, demo: demo, busy: busy) }
 check(starts() && !starts(automatic: false) && !starts(remembered: false) && !starts(onPurpose: true) && !starts(demo: true) && !starts(busy: true), "connects by itself only when it should")
 check(ConnectRule.isCarAudio("207FM") && ConnectRule.isCarAudio(" 207 fm") && !ConnectRule.isCarAudio("IOS-Vlink") && !ConnectRule.isCarAudio(nil), "the car's Bluetooth audio is never the adapter")
+check(ConnectRule.isNewDrive(away: nil) && ConnectRule.isNewDrive(away: 3600) && !ConnectRule.isNewDrive(away: 60), "music starts once a drive, not each time the app comes back")
 
 // Recordings and what's exported from them.
 do {

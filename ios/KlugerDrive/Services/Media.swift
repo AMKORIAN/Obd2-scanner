@@ -99,8 +99,18 @@ struct MusicList: Identifiable { let id: String, title: String, subtitle: String
         if !onSpotify { if allowed { hook() }; return }
         guard ready, !demo else { return }
         // Something else is already playing, perhaps Spotify itself, so don't talk over it.
-        if settings.autoPlay, !AVAudioSession.sharedInstance().isOtherAudioPlaying { spotify.play("") } else { spotify.reconnect() }
+        if settings.autoPlay, !AVAudioSession.sharedInstance().isOtherAudioPlaying { started = Date(); spotify.play("") } else { spotify.reconnect() }
     }
+    @ObservationIgnored private var started = Date.distantPast
+    /// The phone has just joined the car. Carries on with the last music, unless something is already playing.
+    func startInCar() {
+        guard settings.playInCar, ready, !demo, !playing, Date().timeIntervalSince(started) > 30 else { return }
+        guard !AVAudioSession.sharedInstance().isOtherAudioPlaying else { resumed(); return }
+        started = Date()
+        if onSpotify { spotify.play("") } else { player.play() }
+    }
+    static var inCar: Bool { AVAudioSession.sharedInstance().currentRoute.outputs.contains { ConnectRule.isCarAudio($0.portName) } }
+
     /// Back in the app: catch up with Spotify, but never switch apps uninvited.
     func resumed() { if onSpotify, !demo { spotify.reconnect() } }
     func suspended() { if onSpotify { spotify.disconnect() } }

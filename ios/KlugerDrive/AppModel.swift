@@ -159,7 +159,28 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     func delete(_ t: Trip) { trips.delete(t); records.delete([t.id]); if viewing?.id == t.id { viewing = nil } }
 
     /// Going to the background: the app may not come back, so nothing should be left unsaved.
-    func suspended() { obd.checkpoint(); music.suspended() }
+    func suspended() { left = Date(); obd.checkpoint(); music.suspended() }
+
+    @ObservationIgnored private var left: Date?
+    /// Called by the Shortcuts automation when the phone joins 207FM. The music waits until the app is on the screen,
+    /// because Spotify may have to open for a second first.
+    func startDrive() async {
+        for _ in 0..<300 where UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(200)) }
+        guard UIApplication.shared.applicationState == .active else { return }
+        obd.resume()
+        music.startInCar()
+    }
+    /// Also works when the automation only opens the app, or it's opened by hand in the car.
+    private func checkCarAudio() {
+        guard ConnectRule.isNewDrive(away: left.map { Date().timeIntervalSince($0) }) else { return }
+        Task {
+            // The sound can take a few seconds to move over to the car.
+            for _ in 0..<8 {
+                if MusicService.inCar { await startDrive(); return }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
 
     func start() {
         UIApplication.shared.isIdleTimerDisabled = true
@@ -176,7 +197,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         }
     }
     /// Back from another app: pick up anything that changed meanwhile.
-    func resumed() { obd.resume(); clock = Date(); calendar.load(); remindService(); if launched { music.resumed() }; launched = true }
+    func resumed() { obd.resume(); clock = Date(); calendar.load(); remindService(); if launched { music.resumed() }; launched = true; checkCarAudio() }
 
     func open(_ s: Screen) {
         withAnimation(.spring(duration: 0.38, bounce: 0.12)) { screen = s }

@@ -35,9 +35,21 @@ struct WhereIParkedIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog { .result(dialog: IntentDialog(stringLiteral: await AppModel.shared.siri(.parked))) }
 }
 
+/// For the automation that runs when the phone joins the car's Bluetooth.
+struct StartDriveIntent: AppIntent {
+    static let title: LocalizedStringResource = "Start my drive"
+    static let description = IntentDescription("Opens Kluger Drive, connects to the car and starts your music.")
+    static let openAppWhenRun = true
+    @MainActor func perform() async throws -> some IntentResult {
+        Task { await AppModel.shared.startDrive() }
+        return .result()
+    }
+}
+
 struct KlugerShortcuts: AppShortcutsProvider {
     static let shortcutTileColor = ShortcutTileColor.navy
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: StartDriveIntent(), phrases: ["Start my drive with \(.applicationName)", "Start driving with \(.applicationName)"], shortTitle: "Start my drive", systemImageName: "car")
         AppShortcut(intent: CarHealthIntent(), phrases: ["How's my \(.applicationName)", "How is my \(.applicationName)", "Check my \(.applicationName)", "\(.applicationName) health"], shortTitle: "Car health", systemImageName: "gauge.with.needle")
         AppShortcut(intent: FuelRangeIntent(), phrases: ["\(.applicationName) fuel range", "How far can my \(.applicationName) go", "How much fuel is in my \(.applicationName)", "How much petrol is in my \(.applicationName)"], shortTitle: "Fuel range", systemImageName: "fuelpump")
         AppShortcut(intent: TakeMeHomeIntent(), phrases: ["Take me home with \(.applicationName)", "Take me home in \(.applicationName)", "\(.applicationName) take me home"], shortTitle: "Take me home", systemImageName: "house")
