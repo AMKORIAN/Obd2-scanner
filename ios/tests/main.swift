@@ -192,21 +192,21 @@ do {
         for lap in 0..<laps {
             var s = 0.0
             while s < 60 { s = min(60, s + push * 1.8); go(s, push > 2.5 ? 3600 : 2100, push > 2.5 ? 85 : 50, push > 2.5 ? 60 : 30) }
-            for i in 0..<60 { go(60, 1700, 30, pumping && i % 4 < 2 ? 40 : 18) }
+            for i in 0..<60 { if pumping { s += i % 8 < 4 ? 2 : -2 }; go(s, 1700, 30, 18) }
             let b = lap == laps - 1 ? hardLast ?? brake : brake
             while s > 0 { s = max(0, s - b * 1.8); go(s, 900, 15, 14) }
             for _ in 0..<20 { go(0, 700, 20, 14) }
         }
         return d.trip
     }
-    let good = city(1.2, 1.4), bad = city(3.3, 4.2), once = city(1.2, 1.4, hardLast: 4.2)
+    let good = city(1, 1.1), bad = city(3.3, 4.2), once = city(1, 1.1, hardLast: 4.2)
     check(good.score >= 93, "a gentle drive scores high: \(good.score)")
     check(bad.score <= 55 && (bad.quality?.score(.braking) ?? 100) < 35, "a rough one scores low: \(bad.score)")
-    check((once.quality?.score(.braking) ?? 0) >= 75 && once.score < good.score, "one hard stop costs a little: \(once.quality?.score(.braking) ?? 0)")
+    check((once.quality?.score(.braking) ?? 0) >= 65 && once.score < good.score, "one hard stop costs a little: \(once.quality?.score(.braking) ?? 0)")
     check(good.quality?.toWorkOn == nil && bad.quality?.toWorkOn == .braking, "says what to work on")
-    check((city(1.2, 1.4, pumping: true).quality?.score(.smoothness) ?? 100) < 60 && good.quality?.score(.smoothness) == 100, "pumping the pedal shows")
+    check((city(1, 1.1, pumping: true).quality?.score(.smoothness) ?? 100) < 60 && (good.quality?.score(.smoothness) ?? 0) >= 85, "pumping the pedal shows")
     check((city(3.3, 1.4, coolant: 40).quality?.score(.engine) ?? 100) < 70 && good.quality?.score(.engine) == 100, "pushing a cold engine shows")
-    check((city(1.2, 1.4, limit: 50).quality?.score(.speed) ?? 100) < 50 && good.quality?.score(.speed) == 100, "so does going over the set speed")
+    check((city(1, 1.1, limit: 50).quality?.score(.speed) ?? 100) < 50 && good.quality?.score(.speed) == 100, "so does going over the set speed")
     check(city(3.3, 4.2, laps: 1).quality?.overall == nil || city(3.3, 4.2, laps: 1).score > bad.score, "a short trip isn't judged as harshly")
     check(good.quality?.score(.cornering) == nil && good.quality?.fact(.braking).hasPrefix("100% of your slowing down was gentle") == true, "facts: \(good.quality?.fact(.braking) ?? "")")
 

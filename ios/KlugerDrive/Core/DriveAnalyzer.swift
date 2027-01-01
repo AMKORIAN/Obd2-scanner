@@ -141,7 +141,7 @@ struct DriveAnalyzer {
     private var overRevSince: Double?, speedingSince: Double?, luggingSince: Double?, idleSince: Double?
     private var idleFlagged = false
     private var launch: Double?
-    private var quality = DriveQuality(), lastSpeed: Double?, swings: [Double] = [], swingFrom: Double?, swingUp: Bool?
+    private var quality = DriveQuality(), lastSpeed: Double?, pace: (t: Double, v: Double, a: Double?)?
     private var headings: [(t: Double, course: Double)] = [], wide = 0
 
     private mutating func fire(_ e: DriveEventType, _ t: Double, _ out: inout [Output]) {
@@ -215,25 +215,19 @@ struct DriveAnalyzer {
         quality.limit = speedLimit
         if let before = lastSpeed, dt > 0, dt <= 3, let ref = speeds.last(where: { t - $0.t >= 0.9 && t - $0.t <= 3 }) { quality.pace((speed - ref.v) / 3.6 / (t - ref.t), change: speed - before) }
         if speed < 1, let s = idleSince, t - s > 180 { quality.longIdle += dt }
-        guard speed > 2 else { swingFrom = nil; swingUp = nil; return }
+        guard speed > 2 else { pace = nil; return }
         quality.moving += dt
         if rpm < 2500 && load < 70 { quality.easy += dt }
         if speed > speedLimit { quality.over += dt; quality.overWeighted += dt * min(2, max(0.3, (speed - speedLimit) / 10)) }
         let cold = (v["coolant"] ?? 90) < 60
         if rpm > 4500 || (cold && (rpm > 3000 || load > 75)) || (rpm < 1300 && load > 80 && speed > 15) { quality.strain += dt }
 
-        // On and off the pedal: down and up again, or the other way, by a fair amount within a few seconds.
-        guard let pedal = v["pedalD"] ?? v["throttle"], speed > 10 else { swingFrom = nil; swingUp = nil; return }
-        quality.pedalSeconds += dt
-        guard let from = swingFrom else { swingFrom = pedal; return }
-        if let up = swingUp {
-            if up ? pedal > from : pedal < from { swingFrom = pedal }   // Still going the same way.
-            else if abs(pedal - from) >= 12 {
-                swingFrom = pedal; swingUp = !up
-                swings = swings.filter { t - $0 < 5 } + [t]
-                if swings.count >= 3 { quality.pedalSwings += 1; swings = [] }
-            }
-        } else if abs(pedal - from) >= 12 { swingUp = pedal > from; swingFrom = pedal }
+        // Smoothness comes from the change in acceleration. This car's readings are too far apart to follow the pedal itself.
+        guard speed > 10, let p = pace, t - p.t <= 3.5 else { pace = (t, speed, nil); return }
+        guard t - p.t >= 1.5 else { return }
+        let a = (speed - p.v) / 3.6 / (t - p.t)
+        if let b = p.a { quality.jolt(abs(a - b) / (t - p.t), t - p.t) }
+        pace = (t, speed, a)
     }
 
     /// Cornering comes from the iPhone's GPS, because the engine can't feel it. `course` in degrees and `speed` in m/s.
