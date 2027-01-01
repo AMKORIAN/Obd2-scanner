@@ -547,7 +547,6 @@ struct RouteChooser: View {
                     if let d = nav.destination {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 7) {
-                                PillButton("Google Maps", "arrow.up.forward.app") { nav.openInGoogleMaps(d) }
                                 PillButton("Apple Maps", "arrow.up.forward.app") { nav.openInAppleMaps(d) }
                                 if #available(iOS 18, *), let m = nav.item { PillButton("Details", "info.circle") { details = m } }
                                 if let n = nav.item?.phoneNumber { PillButton("Call", "phone") { Phone.call(n) } }
@@ -567,7 +566,7 @@ struct RouteChooser: View {
                         Button { nav.start(stop: true) } label: { ButtonFace(title: "Add stop", filled: true, wide: true) }.buttonStyle(Press())
                     } else {
                         square("play.fill", "Preview the drive") { nav.start(preview: true) }
-                        if let d = nav.destination { square("map", "Open in Apple Maps") { nav.openInAppleMaps(d) } }
+                        if let d = nav.destination { PillButton("Google") { nav.openInGoogleMaps(d) }.accessibilityLabel("Open in Google Maps") }
                         Button { nav.start() } label: { ButtonFace(title: "Start", filled: true, wide: true) }.buttonStyle(Press())
                     }
                 }.padding(10)
