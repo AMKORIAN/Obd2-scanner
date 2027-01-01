@@ -79,7 +79,7 @@ struct DriveQuality: Codable, Hashable {
     }
     /// The weakest part counts a little extra, so a real problem can't hide behind everything else going well.
     var overall: Int? {
-        guard moving >= 60 else { return nil }
+        guard moving >= 60, score(.braking) != nil, score(.acceleration) != nil else { return nil }
         let parts = Part.allCases.compactMap { p in score(p).map { (p.weight, Double($0)) } }
         guard let low = parts.map(\.1).min() else { return nil }
         let mean = parts.reduce(0) { $0 + $1.0 * $1.1 } / parts.reduce(0) { $0 + $1.0 }
