@@ -26,7 +26,10 @@ struct RouteFollower {
         last = t; began = began ?? t
         let way = speed > 3 && (course ?? -1) >= 0 ? course : nil
         guard let f = tracker.update(c, course: way, expected: status == .joining ? nil : along + speed * dt) else { return nil }
-        let room = min(60, max(25, accuracy * 1.2 + 12)), bend = way.map { RouteTracker.turn($0, f.bearing) } ?? 0
+        let room = min(60, max(25, accuracy * 1.2 + 12))
+        // Straight past a corner, the closest point is the corner itself. What counts is where the route goes from there.
+        let runs = f.offset > 15 ? tracker.position(at: f.along + 15)?.bearing ?? f.bearing : f.bearing
+        let bend = way.map { RouteTracker.turn($0, runs) } ?? 0
 
         if status == .joining {
             if f.offset <= room, bend < 100 { status = .on; along = f.along; doubt = 0; backwards = 0; return f }
