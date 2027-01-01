@@ -23,12 +23,13 @@ enum Kluger {
 }
 
 enum DriveEventType: String, Codable, CaseIterable {
-    case harshAccel, harshBrake, overRev, coldRev, coldLoad, speeding, longIdle, fullThrottle, jerky, lugging
+    case harshAccel, harshBrake, harshCorner, overRev, coldRev, coldLoad, speeding, longIdle, fullThrottle, jerky, lugging
 
     var label: String {
         switch self {
         case .harshAccel: "Harsh acceleration"
         case .harshBrake: "Harsh braking"
+        case .harshCorner: "Fast cornering"
         case .overRev: "High revs (over 4,500)"
         case .coldRev: "Revving a cold engine"
         case .coldLoad: "Heavy throttle while cold"
@@ -43,6 +44,7 @@ enum DriveEventType: String, Codable, CaseIterable {
         switch self {
         case .harshAccel: "hare.fill"
         case .harshBrake: "exclamationmark.octagon.fill"
+        case .harshCorner: "arrow.triangle.turn.up.right.diamond.fill"
         case .overRev: "gauge.with.dots.needle.100percent"
         case .coldRev, .coldLoad: "snowflake"
         case .speeding: "speedometer"
@@ -54,7 +56,7 @@ enum DriveEventType: String, Codable, CaseIterable {
     }
     var penalty: Double {
         switch self {
-        case .harshAccel: 4
+        case .harshAccel, .harshCorner: 4
         case .harshBrake, .coldRev, .speeding: 5
         case .overRev, .coldLoad, .longIdle: 3
         case .fullThrottle, .lugging: 2
@@ -63,7 +65,7 @@ enum DriveEventType: String, Codable, CaseIterable {
     }
     var cooldown: Double {
         switch self {
-        case .harshAccel, .harshBrake: 6
+        case .harshAccel, .harshBrake, .harshCorner: 6
         case .overRev, .lugging: 15
         case .coldRev, .coldLoad: 30
         case .speeding: 60
@@ -76,6 +78,7 @@ enum DriveEventType: String, Codable, CaseIterable {
         switch self {
         case .harshAccel: "Build speed progressively. Hard launches burn extra fuel and wear the engine mounts, CV joints and tyres."
         case .harshBrake: "Look further ahead and lift off earlier. Hard braking wears pads and rotors fast."
+        case .harshCorner: "Brake before the bend, not in it. An SUV this tall leans a lot, and the tyres and passengers feel it."
         case .overRev: "The V6 makes plenty of torque from 3,000 to 4,000 rpm, so there's little to gain above that."
         case .coldRev: "Stay under 3,000 rpm until the coolant passes 60 °C. Cold oil protects the engine poorly."
         case .coldLoad: "Drive gently for the first few kilometres. No need to idle to warm up."
@@ -95,8 +98,11 @@ struct TripSummary: Codable, Hashable {
     var km = 0.0, litres = 0.0, movingSeconds = 0.0, idleSeconds = 0.0, ecoSeconds = 0.0
     var maxSpeed = 0.0, maxRPM = 0.0, best0to100: Double?
     var counts: [String: Int] = [:]
+    /// How it was driven, in detail. Missing on trips from before this was measured, which keep the score they had.
+    var quality: DriveQuality?
 
-    var score: Int {
+    var score: Int { quality?.overall ?? countedScore }
+    private var countedScore: Int {
         var penalty = 0.0
         for (k, n) in counts { penalty += (DriveEventType(rawValue: k)?.penalty ?? 0) * Double(n) }
         var s = 100 - penalty / max(1, km / 8).squareRoot()
@@ -115,6 +121,7 @@ struct TripSummary: Codable, Hashable {
         guard km > 1 else { return [] }
         func none(_ t: DriveEventType...) -> Bool { t.allSatisfy { counts[$0.rawValue] == nil } }
         var g: [String] = []
+        if let q = quality, let b = q.best { g.append("Best at \(b.rawValue.lowercased())") }
         if none(.harshBrake) { g.append("Smooth, well-anticipated braking") }
         if none(.harshAccel, .fullThrottle) { g.append("Progressive acceleration") }
         if none(.speeding) { g.append("Kept to your speed limit") }
@@ -134,6 +141,8 @@ struct DriveAnalyzer {
     private var overRevSince: Double?, speedingSince: Double?, luggingSince: Double?, idleSince: Double?
     private var idleFlagged = false
     private var launch: Double?
+    private var quality = DriveQuality(), lastSpeed: Double?, swings: [Double] = [], swingFrom: Double?, swingUp: Bool?
+    private var headings: [(t: Double, course: Double)] = [], wide = 0
 
     private mutating func fire(_ e: DriveEventType, _ t: Double, _ out: inout [Output]) {
         if let l = last[e], e.cooldown > 0, t - l < e.cooldown { return }
@@ -161,6 +170,9 @@ struct DriveAnalyzer {
             trip.movingSeconds += dt
             if rpm < 2500 && load < 70 { trip.ecoSeconds += dt }
         } else { trip.idleSeconds += dt }
+
+        measure(v, speed: speed, rpm: rpm, load: load, t: t, dt: dt)
+        defer { trip.quality = quality }
 
         speeds.append((t, speed)); if speeds.count > 60 { speeds.removeFirst() }
         if let ref = speeds.last(where: { t - $0.t >= 1 && t - $0.t <= 2.5 }) {
@@ -194,6 +206,51 @@ struct DriveAnalyzer {
             if s > 3 && s < 40 { trip.best0to100 = min(trip.best0to100 ?? s, s); out.append(.zeroTo100(s)) }
             launch = nil
         }
+        return out
+    }
+
+    /// Everything that isn't a single event: how hard, how long and how often.
+    private mutating func measure(_ v: Readings, speed: Double, rpm: Double, load: Double, t: Double, dt: Double) {
+        defer { lastSpeed = speed }
+        quality.limit = speedLimit
+        if let before = lastSpeed, dt > 0, dt <= 3, let ref = speeds.last(where: { t - $0.t >= 0.9 && t - $0.t <= 3 }) { quality.pace((speed - ref.v) / 3.6 / (t - ref.t), change: speed - before) }
+        if speed < 1, let s = idleSince, t - s > 180 { quality.longIdle += dt }
+        guard speed > 2 else { swingFrom = nil; swingUp = nil; return }
+        quality.moving += dt
+        if rpm < 2500 && load < 70 { quality.easy += dt }
+        if speed > speedLimit { quality.over += dt; quality.overWeighted += dt * min(2, max(0.3, (speed - speedLimit) / 10)) }
+        let cold = (v["coolant"] ?? 90) < 60
+        if rpm > 4500 || (cold && (rpm > 3000 || load > 75)) || (rpm < 1300 && load > 80 && speed > 15) { quality.strain += dt }
+
+        // On and off the pedal: down and up again, or the other way, by a fair amount within a few seconds.
+        guard let pedal = v["pedalD"] ?? v["throttle"], speed > 10 else { swingFrom = nil; swingUp = nil; return }
+        quality.pedalSeconds += dt
+        guard let from = swingFrom else { swingFrom = pedal; return }
+        if let up = swingUp {
+            if up ? pedal > from : pedal < from { swingFrom = pedal }   // Still going the same way.
+            else if abs(pedal - from) >= 12 {
+                swingFrom = pedal; swingUp = !up
+                swings = swings.filter { t - $0 < 5 } + [t]
+                if swings.count >= 3 { quality.pedalSwings += 1; swings = [] }
+            }
+        } else if abs(pedal - from) >= 12 { swingUp = pedal > from; swingFrom = pedal }
+    }
+
+    /// Cornering comes from the iPhone's GPS, because the engine can't feel it. `course` in degrees and `speed` in m/s.
+    mutating func bend(course: Double, speed: Double, at t: Double) -> [Output] {
+        guard started, speed > 4 else { headings = []; wide = 0; return [] }
+        if let l = headings.last, t - l.t > 2.5 || t <= l.t { headings = [] }
+        headings.append((t, course)); if headings.count > 3 { headings.removeFirst() }
+        // Over two steps, so a single jumpy position doesn't look like a sharp bend.
+        guard headings.count == 3, let a = headings.first, t - a.t > 0.8 else { return [] }
+        let d = abs(course - a.course).truncatingRemainder(dividingBy: 360), angle = min(d, 360 - d) * .pi / 180
+        let side = speed * angle / (t - a.t)
+        guard side < 9 else { return [] }   // More than the tyres can hold, so the position was wrong.
+        quality.corner(side, t - headings[1].t)
+        trip.quality = quality
+        wide = side > 4.2 ? wide + 1 : 0
+        var out: [Output] = []
+        if wide >= 2 { fire(.harshCorner, t, &out) }
         return out
     }
 }

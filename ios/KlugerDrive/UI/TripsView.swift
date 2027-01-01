@@ -15,6 +15,7 @@ struct TripsView: View {
         ScrollView {
             VStack(spacing: 9) {
                 if app.obd.isLive { live }
+                DrivingAverage(trips: app.trips.trips)
                 ForEach(app.trips.trips) { t in
                     Button { withAnimation { open = t } } label: {
                         HStack(spacing: 14) {
@@ -36,8 +37,57 @@ struct TripsView: View {
         return VStack(alignment: .leading, spacing: 11) {
             HStack { Text("This drive").font(.system(size: 18, weight: .medium)).foregroundStyle(c.ink); Spacer(); Text("\(s.score)").font(.dial(22, .bold)).foregroundStyle(c.score(s.score)) }
             TripStats(s: s, cost: app.fuel.cost(litres: s.litres, at: s.start))
+            if let q = s.quality, q.overall != nil { QualityBars(q: q, facts: false) }
             if let i = s.issues.first { Label { Text("\(i.type.label): \(i.type.tip)").foregroundStyle(c.dim) } icon: { Image(systemName: i.type.symbol).foregroundStyle(c.accent) }.font(.system(size: 14)) }
         }.padding(15).panel()
+    }
+}
+
+/// Each part of the driving score and what it's based on.
+struct QualityBars: View {
+    @Environment(\.palette) private var c
+    let q: DriveQuality; var facts = true
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: facts ? 260 : 150), spacing: 16, alignment: .top)], alignment: .leading, spacing: facts ? 13 : 9) {
+            ForEach(DriveQuality.Part.allCases) { p in
+                let s = q.score(p)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 7) {
+                        Image(systemName: p.symbol).font(.system(size: 14, weight: .light)).frame(width: 19)
+                        Text(p.rawValue); Spacer(); Text(s.map(String.init) ?? "–").font(.dial(15))
+                    }.font(.system(size: 15)).foregroundStyle(c.ink)
+                    GeometryReader { g in Capsule().fill(c.raised); Capsule().fill(s.map(c.score) ?? .clear).frame(width: g.size.width * Double(s ?? 0) / 100) }.frame(height: 5)
+                    if facts { Text(s == nil ? "Not enough to judge on this trip." : q.fact(p)).font(.system(size: 13)).foregroundStyle(c.dim).fixedSize(horizontal: false, vertical: true) }
+                }.accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// How the last ten scored trips went, longer ones counting for more.
+struct DrivingAverage: View {
+    @Environment(\.palette) private var c
+    let trips: [Trip]
+    var body: some View {
+        let list = trips.filter { !$0.demo && $0.summary.quality?.overall != nil }.prefix(10)
+        if list.count >= 3 {
+            let km = list.reduce(0) { $0 + $1.summary.km }, mean = Int((list.reduce(0) { $0 + Double($1.summary.score) * $1.summary.km } / max(0.1, km)).rounded())
+            let parts: [(p: DriveQuality.Part, s: Double)] = DriveQuality.Part.allCases.compactMap { p in
+                let got = list.compactMap { t in t.summary.quality?.score(p).map { (Double($0), t.summary.km) } }
+                let w = got.reduce(0) { $0 + $1.1 }
+                return w > 0 ? (p, got.reduce(0) { $0 + $1.0 * $1.1 } / w) : nil
+            }
+            HStack(spacing: 14) {
+                Text("\(mean)").font(.dial(30, .bold)).foregroundStyle(c.score(mean)).frame(minWidth: 46)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your last \(list.count) scored trips").font(.system(size: 17, weight: .medium)).foregroundStyle(c.ink)
+                    if let a = parts.max(by: { $0.s < $1.s }), let b = parts.min(by: { $0.s < $1.s }), a.p != b.p {
+                        Text("Strongest: \(a.p.rawValue.lowercased()). Most to gain: \(b.p.rawValue.lowercased()) (\(Int(b.s.rounded()))).").font(.system(size: 14)).foregroundStyle(c.dim)
+                    }
+                }
+                Spacer(minLength: 0)
+            }.padding(13).panel(17)
+        }
     }
 }
 
@@ -76,6 +126,11 @@ struct TripDetail: View {
                     let cost = app.fuel.cost(litres: trip.summary.litres, at: trip.summary.start)
                     TripStats(s: trip.summary, cost: cost)
                     Text(cost == nil ? "Scan a petrol receipt in Fuel to see what trips cost." : "Fuel and cost are estimates, from the engine's sensors and the price on your last receipt before this trip.").font(.system(size: 13)).foregroundStyle(c.dim)
+                    if let q = trip.summary.quality, q.overall != nil {
+                        QualityBars(q: q)
+                        if let p = q.toWorkOn { Label { Text("To improve \(p.rawValue.lowercased()): \(p.advice)").foregroundStyle(c.ink) } icon: { Image(systemName: "lightbulb").foregroundStyle(c.accent) }.font(.system(size: 15)) }
+                        Text("Speed is judged against the warning you set in Settings, because the app doesn't know the signposted limit. Bends are judged by GPS.").font(.system(size: 13)).foregroundStyle(c.dim)
+                    } else { Text(trip.summary.quality == nil ? "This trip was scored the old way, by counting harsh moments." : "Too short to score in detail.").font(.system(size: 13)).foregroundStyle(c.dim) }
                     Text("Speed").font(.system(size: 14)).foregroundStyle(c.dim)
                     Sparkline(values: trip.samples.map(\.speed), color: c.accent).frame(height: 54)
                     ForEach(trip.summary.issues, id: \.type) { i in

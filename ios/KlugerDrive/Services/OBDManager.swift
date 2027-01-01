@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 
 struct CarAlert: Identifiable, Equatable {
@@ -338,15 +339,7 @@ struct CarAlert: Identifiable, Equatable {
         healthModel.ingest(readings, at: t)
         tripHealth.ingest(readings, at: t)
         rescanIfNeeded()
-        for o in drive.ingest(readings, at: t) {
-            switch o {
-            case .event(let e):
-                trips.mark(e)
-                records.add(event: e.label)
-                if settings.driveCoach { onSpeak?(e.label) }
-            case .zeroTo100(let s): show("0–100 in \(s.formatted(.number.precision(.fractionLength(1)))) seconds", "Saved with this trip.", "stopwatch.fill", false, key: "launch")
-            }
-        }
+        report(drive.ingest(readings, at: t))
         trip = drive.trip
         if !isDemo, let km = readings["odometer"], km > 0 { onOdometer?(km) }
         trips.sample(readings, trip: trip)
@@ -372,6 +365,23 @@ struct CarAlert: Identifiable, Equatable {
                 lastLitres = 0; beginTrip()
             }
         } else { engineOffSince = nil; engineTurning() }
+    }
+
+    private func report(_ list: [DriveAnalyzer.Output]) {
+        for o in list {
+            switch o {
+            case .event(let e):
+                trips.mark(e)
+                records.add(event: e.label)
+                if settings.driveCoach { onSpeak?(e.label) }
+            case .zeroTo100(let s): show("0–100 in \(s.formatted(.number.precision(.fractionLength(1)))) seconds", "Saved with this trip.", "stopwatch.fill", false, key: "launch")
+            }
+        }
+    }
+    /// A new GPS position, for judging how bends were taken.
+    func moved(_ l: CLLocation) {
+        guard isLive, !isDemo, l.course >= 0, l.courseAccuracy >= 0, l.courseAccuracy <= 15, l.horizontalAccuracy <= 25 else { return }
+        report(drive.bend(course: l.course, speed: max(0, l.speed), at: l.timestamp.timeIntervalSince1970))
     }
 
     /// Call this before anything is cleared: the health record is made from the readings and codes still here.

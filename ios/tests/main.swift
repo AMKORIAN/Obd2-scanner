@@ -120,7 +120,7 @@ do {
     check(!csv.joined().contains("151.25") && RecordExport.readings(back, location: true).contains("-33.50000,151.25000"), "location only when asked for")
     check(RecordExport.codes([r]).contains("P0171,\"seen earlier, gone at the end\",System too lean (Bank 1)"), "code list")
     let sum = RecordExport.summary([r]).components(separatedBy: "\r\n").map { $0.components(separatedBy: ",").count }
-    check(sum[0] == 17 && sum[1] == 18, "one line for each session: \(sum)")   // The title has a comma of its own, inside quotes.
+    check(sum[0] == 24 && sum[1] == 25, "one line for each session: \(sum)")   // The title has a comma of its own, inside quotes.
     let html = RecordExport.html([r])
     check(html.contains("P0171") && html.contains("VIN TEST") && html.contains("Coolant temperature") && !html.contains("151.25"), "report")
     check(RecordExport.field("a \"b\", c") == "\"a \"\"b\"\", c\"", "CSV quoting")
@@ -181,6 +181,48 @@ do {
     let whole = RouteTracker(points: ell)
     check(RouteChoice.same([at(0, 100), at(0, 500), at(500, 500)], as: whole) && !RouteChoice.same([at(0, 100), at(400, 100), at(500, 500)], as: whole), "tells routes apart")
     check(RouteTracker.turn(350, 10) == 20 && "Turn left".lowercasedFirst == "turn left", "small helpers")
+}
+
+// Driving quality: made-up drives through the same streets, driven well and badly.
+do {
+    /// `laps` of: pull away to 60, cruise, stop. Accelerations in m/s², one reading every half second.
+    func city(_ push: Double, _ brake: Double, laps: Int = 12, pumping: Bool = false, coolant: Double = 90, limit: Double = 110, hardLast: Double? = nil) -> TripSummary {
+        var d = DriveAnalyzer(), v = Readings(), t = 1_000_000.0; d.speedLimit = limit
+        func go(_ speed: Double, _ rpm: Double, _ load: Double, _ pedal: Double) { v.numbers = ["speed": speed.rounded(), "rpm": rpm, "load": load, "coolant": coolant, "throttle": pedal, "maf": 10]; _ = d.ingest(v, at: t); t += 0.5 }
+        for lap in 0..<laps {
+            var s = 0.0
+            while s < 60 { s = min(60, s + push * 1.8); go(s, push > 2.5 ? 3600 : 2100, push > 2.5 ? 85 : 50, push > 2.5 ? 60 : 30) }
+            for i in 0..<60 { go(60, 1700, 30, pumping && i % 4 < 2 ? 40 : 18) }
+            let b = lap == laps - 1 ? hardLast ?? brake : brake
+            while s > 0 { s = max(0, s - b * 1.8); go(s, 900, 15, 14) }
+            for _ in 0..<20 { go(0, 700, 20, 14) }
+        }
+        return d.trip
+    }
+    let good = city(1.2, 1.4), bad = city(3.3, 4.2), once = city(1.2, 1.4, hardLast: 4.2)
+    check(good.score >= 93, "a gentle drive scores high: \(good.score)")
+    check(bad.score <= 55 && (bad.quality?.score(.braking) ?? 100) < 35, "a rough one scores low: \(bad.score)")
+    check((once.quality?.score(.braking) ?? 0) >= 75 && once.score < good.score, "one hard stop costs a little: \(once.quality?.score(.braking) ?? 0)")
+    check(good.quality?.toWorkOn == nil && bad.quality?.toWorkOn == .braking, "says what to work on")
+    check((city(1.2, 1.4, pumping: true).quality?.score(.smoothness) ?? 100) < 60 && good.quality?.score(.smoothness) == 100, "pumping the pedal shows")
+    check((city(3.3, 1.4, coolant: 40).quality?.score(.engine) ?? 100) < 70 && good.quality?.score(.engine) == 100, "pushing a cold engine shows")
+    check((city(1.2, 1.4, limit: 50).quality?.score(.speed) ?? 100) < 50 && good.quality?.score(.speed) == 100, "so does going over the set speed")
+    check(city(3.3, 4.2, laps: 1).quality?.overall == nil || city(3.3, 4.2, laps: 1).score > bad.score, "a short trip isn't judged as harshly")
+    check(good.quality?.score(.cornering) == nil && good.quality?.fact(.braking).hasPrefix("100% of your slowing down was gentle") == true, "facts: \(good.quality?.fact(.braking) ?? "")")
+
+    /// Round and round at a steady speed: sideways pull is speed squared over radius.
+    func bends(_ side: Double) -> (TripSummary, Int) {
+        var d = DriveAnalyzer(), v = Readings(), fired = 0; v.numbers = ["speed": 43, "rpm": 1800, "load": 30]
+        for i in 0..<90 { let t = 1_000_000 + Double(i); _ = d.ingest(v, at: t); fired += d.bend(course: (Double(i) * side / 12 * 180 / .pi).truncatingRemainder(dividingBy: 360), speed: 12, at: t).count }
+        return (d.trip, fired)
+    }
+    let soft = bends(2), fast = bends(4.8)
+    check(soft.0.quality?.score(.cornering) == 100 && soft.1 == 0 && abs((soft.0.quality?.hardestCorner ?? 0) - 2) < 0.1, "easy bends")
+    check((fast.0.quality?.score(.cornering) ?? 100) < 20 && fast.1 > 0 && fast.0.counts["harshCorner"] == fast.1, "fast bends")
+    let old = #"{"start":700000000,"end":700000600,"km":5,"litres":0.6,"movingSeconds":500,"idleSeconds":100,"ecoSeconds":300,"maxSpeed":80,"maxRPM":3000,"counts":{"harshBrake":2}}"#
+    let kept = try JSONDecoder().decode(TripSummary.self, from: Data(old.utf8))
+    check(kept.quality == nil && kept.score == 90, "older trips keep their score: \(kept.score)")
+    check(try JSONDecoder().decode(TripSummary.self, from: JSONEncoder().encode(bad)) == bad, "the detail is saved with the trip")
 }
 
 // Fuel: receipts laid out the way the big chains print them.

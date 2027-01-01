@@ -187,6 +187,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     private func moved(_ l: CLLocation) {
         nav.update(l)
+        if !location.simulated { obd.moved(l) }
         // The demo car and the previewed drive should agree on speed.
         obd.simulator?.speedOverride = nav.isDriving && nav.previewDrive ? nav.previewSpeed : nil
         Task { await weather.refresh(l) }

@@ -49,10 +49,12 @@ enum RecordExport {
     static func summary(_ list: [Recording]) -> String {
         let cols = signals(in: Set(list.flatMap(\.stats.keys)))
         var rows = [["Start", "End", "Session", "Distance (km)", "Fuel used (L)", "L/100 km", "Engine running (min)", "Drive score", "Health score", "Codes seen", "Demo"]
+                    + DriveQuality.Part.allCases.map { "\($0.rawValue) score" }
                     + cols.flatMap { c in ["lowest", "average", "highest"].map { "\(titled(c.name, c.unit)) \($0)" } }]
         for r in list {
             var row = [stamp(r.start, "yyyy-MM-dd HH:mm"), stamp(r.end, "yyyy-MM-dd HH:mm"), r.title, number(r.km, 1), r.trip.map { number($0.litres, 2) } ?? "", r.trip?.economy.map { number($0, 1) } ?? "", number(r.engineSeconds / 60, 1)]
             row += [r.km > 0.2 ? r.trip.map { "\($0.score)" } ?? "" : "", r.health.map { "\($0.score)" } ?? "", r.seen.joined(separator: " "), r.car.demo ? "yes" : ""]
+            row += DriveQuality.Part.allCases.map { p in r.trip?.quality?.score(p).map { "\($0)" } ?? "" }
             for c in cols { if let s = r.stats[c.key] { row += [s.min, s.average, s.max].map { number($0, max(1, c.decimals)) } } else { row += ["", "", ""] } }
             rows.append(row)
         }
@@ -116,6 +118,9 @@ enum RecordExport {
         if let m = r.faults.monitors {
             let open = m.monitors.filter { !$0.complete }.map(\.name)
             h += "<h3>Check-engine light and self-checks</h3><p>Light \(m.engineLight ? "on" : "off"). \(open.isEmpty ? "All self-checks complete." : "Not finished: \(safe(open.joined(separator: ", "))).")</p>"
+        }
+        if r.km > 0.2, let t = r.trip, let q = t.quality {
+            h += "<h3>Driving: \(t.score) out of 100</h3><table>" + DriveQuality.Part.allCases.compactMap { p in q.score(p).map { "<tr><td>\(p.rawValue)</td><td class=\"n\">\($0)</td><td>\(safe(q.fact(p)))</td></tr>" } }.joined() + "</table>"
         }
         let f = (r.health?.findings ?? []).filter { $0.level != .ok }
         if !f.isEmpty { h += "<h3>What stood out</h3>" + f.map { "<p>\(safe($0.title)). <span class=\"dim\">\(safe(sentences($0.detail, $0.advice)))</span></p>" }.joined() }
