@@ -129,7 +129,7 @@ struct TripDetail: View {
                     if let q = trip.summary.quality, q.overall != nil {
                         QualityBars(q: q)
                         if let p = q.toWorkOn { Label { Text("To improve \(p.rawValue.lowercased()): \(p.advice)").foregroundStyle(c.ink) } icon: { Image(systemName: "lightbulb").foregroundStyle(c.accent) }.font(.system(size: 15)) }
-                        Text("Speed is judged against the warning you set in Settings, because the app doesn't know the signposted limit. Bends are judged by GPS.").font(.system(size: 13)).foregroundStyle(c.dim)
+                        Text("Speed is judged against the signposted limit where it's known, and your own from Settings. Bends are judged by GPS.").font(.system(size: 13)).foregroundStyle(c.dim)
                     } else { Text(trip.summary.quality == nil ? "This trip was scored the old way, by counting harsh moments." : "Not enough readings to score this trip in detail.").font(.system(size: 13)).foregroundStyle(c.dim) }
                     Text("Speed").font(.system(size: 14)).foregroundStyle(c.dim)
                     Sparkline(values: trip.samples.map(\.speed), color: c.accent).frame(height: 54)

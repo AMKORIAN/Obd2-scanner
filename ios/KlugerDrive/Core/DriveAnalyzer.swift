@@ -136,7 +136,9 @@ struct TripSummary: Codable, Hashable {
 struct DriveAnalyzer {
     enum Output { case event(DriveEventType), zeroTo100(Double) }
     var trip = TripSummary()
-    var speedLimit = 110.0
+    /// The driver's own, and the signposted one when that's known. Three km/h over the sign is within what the two can differ by.
+    var speedLimit = 110.0, posted: Double?
+    private var top: Double { posted.map { min($0 + 3, speedLimit) } ?? speedLimit }
     private var speeds: [(t: Double, v: Double)] = [], throttles: [(t: Double, v: Double)] = []
     private var last: [DriveEventType: Double] = [:]
     private var lastT = 0.0, started = false
@@ -196,7 +198,7 @@ struct DriveAnalyzer {
             return t - since! > secs
         }
         if held(rpm > 4500, &overRevSince, 1.5) { fire(.overRev, t, &out) }
-        if held(speed > speedLimit, &speedingSince, 8) { fire(.speeding, t, &out) }
+        if held(speed > top, &speedingSince, 8) { fire(.speeding, t, &out) }
         if held(rpm < 1300 && load > 80 && speed > 15, &luggingSince, 2) { fire(.lugging, t, &out) }
         if load > 90 && rpm > 2500 { fire(.fullThrottle, t, &out) }
         if held(speed < 1, &idleSince, 180) {
@@ -220,7 +222,8 @@ struct DriveAnalyzer {
         guard speed > 2 else { pace = nil; return }
         quality.moving += dt
         if rpm < 2500 && load < 70 { quality.easy += dt }
-        if speed > speedLimit { quality.over += dt; quality.overWeighted += dt * min(2, max(0.3, (speed - speedLimit) / 10)) }
+        if posted != nil { quality.signed = (quality.signed ?? 0) + dt }
+        if speed > top { quality.over += dt; quality.overWeighted += dt * min(2, max(0.3, (speed - top) / 10)) }
         let cold = (v["coolant"] ?? 90) < 60
         if rpm > 4500 || (cold && (rpm > 3000 || load > 75)) || (rpm < 1300 && load > 80 && speed > 15) { quality.strain += dt }
 

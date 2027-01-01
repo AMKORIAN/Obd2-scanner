@@ -300,6 +300,69 @@ do {
     check(d.trip.duration == 10, "a trip starts with the engine")
 }
 
+// Speed zones and cameras, on made-up streets near the corner of a tile.
+do {
+    let o = CLLocationCoordinate2D(latitude: -33.899, longitude: 151.201)
+    func at(_ east: Double, _ north: Double) -> CLLocationCoordinate2D { RouteTracker.offset(RouteTracker.offset(o, metres: north, bearing: 0), metres: east, bearing: 90) }
+    func pack(_ lines: [(kind: UInt8, speed: Int, p: [CLLocationCoordinate2D])]) -> Data {
+        func plain(_ n: Int) -> [UInt8] { var n = n, o: [UInt8] = []; while n > 127 { o.append(UInt8(n & 127 | 128)); n >>= 7 }; return o + [UInt8(n)] }
+        func int(_ n: Int, _ bytes: Int) -> [UInt8] { (0..<bytes).map { UInt8(n >> (8 * $0) & 255) } }
+        func cell(_ c: CLLocationCoordinate2D) -> Int { Int((c.longitude - 140) / 0.05) * 1000 + Int((c.latitude + 38) / 0.05) }
+        var tiles: [Int: [UInt8]] = [:]
+        for l in lines {
+            let k = cell(l.p[0]); var b = tiles[k] ?? []
+            b.append(l.kind << 4 | UInt8(l.speed / 10)); if l.kind == 2 { b.append(0) }
+            b += plain(l.p.count)
+            var x = Int(((140 + Double(k / 1000) * 0.05) * 1e5).rounded()), y = Int(((-38 + Double(k % 1000) * 0.05) * 1e5).rounded())
+            for c in l.p { let u = Int((c.longitude * 1e5).rounded()), v = Int((c.latitude * 1e5).rounded()); for d in [u - x, v - y] { b += plain(d >= 0 ? d * 2 : -d * 2 - 1) }; x = u; y = v }
+            tiles[k] = b
+        }
+        let keys = tiles.keys.sorted(); var index: [UInt8] = [], body: [UInt8] = []
+        for k in keys { index += int(k, 4) + int(body.count, 4); body += tiles[k]! }
+        return Data(Array("KSZ1".utf8) + int(20270101, 4) + int(1, 2) + [480, 570, 870, 960].flatMap { int($0, 2) } + int(keys.count, 4) + index + int(body.count, 4) + body)
+    }
+    // North up a 60 road that becomes 80, across a 50 street, past a school, with a 100 motorway 22 m to the east.
+    let data = pack([(1, 60, [at(0, -300), at(0, 500)]), (1, 80, [at(0, 500), at(0, 1400)]), (0, 50, [at(-300, 200), at(300, 200)]), (2, 40, [at(0, 50), at(0, 350)]), (1, 100, [at(22, -300), at(22, 1400)])])
+    let zones = SpeedZones(data)!
+    check(zones.date == 20270101 && zones.hours == [[480, 570, 870, 960]] && SpeedZones(Data("nope".utf8)) == nil && SpeedZones(data.prefix(40)) == nil, "reads the speed zone file")
+    let iso = ISO8601DateFormatter(), sunday = iso.date(from: "2027-02-07T08:30:00+11:00")!, monday = iso.date(from: "2027-02-08T08:30:00+11:00")!
+    func drive(_ day: Date, from: Double = -250, to: Double = 1000, east: Double = 3, v: Double = 15) -> [(Double, SpeedLimitFinder.Limit?)] {
+        var f = SpeedLimitFinder(), out: [(Double, SpeedLimitFinder.Limit?)] = [], y = from, i = 0.0
+        while y < to { out.append((y, f.update(at(east, y), accuracy: 8, course: 1, speed: v, at: day.addingTimeInterval(i), zones: zones))); y += v; i += 1 }
+        return out
+    }
+    let sun = drive(sunday)
+    check(sun.filter { $0.0 < 480 }.allSatisfy { $0.1 == .init(kmh: 60) }, "60, whatever crosses it or runs beside it")
+    check(sun.filter { $0.0 > 560 }.allSatisfy { $0.1 == .init(kmh: 80) }, "then 80, within a few seconds of the sign")
+    let mon = drive(monday)
+    check(mon.contains { $0.0 > 80 && $0.0 < 320 && $0.1 == .init(kmh: 40, school: true) } && mon.filter { $0.0 > 380 && $0.0 < 480 }.allSatisfy { $0.1?.kmh == 60 }, "40 past the school in school hours only")
+    check(drive(sunday, east: 20, v: 28).last?.1?.kmh == 100, "the motorway beside it is 100")
+    var f = SpeedLimitFinder(); _ = f.update(at(0, 0), accuracy: 8, course: 0, speed: 15, at: sunday, zones: zones)
+    check(f.update(at(0, 5), accuracy: 8, course: nil, speed: 0, at: sunday, zones: zones)?.kmh == 60, "stopped, it stays")
+    for i in 0..<6 { _ = f.update(at(600, Double(i) * 15), accuracy: 8, course: 0, speed: 15, at: sunday, zones: zones) }
+    check(f.limit == nil, "off the known roads it says nothing")
+
+    func on(_ s: String) -> Bool { SchoolDays.isOn(iso.date(from: s)!, hours: [480, 570, 870, 960]) }
+    check(on("2027-02-08T09:29:00+11:00") && !on("2027-02-08T09:30:00+11:00") && on("2027-07-19T15:00:00+10:00") && on("2027-12-20T15:59:00+11:00"), "school hours, teachers' days included")
+    check(!on("2027-01-04T08:30:00+11:00") && !on("2027-06-14T08:30:00+10:00") && !on("2027-04-15T08:30:00+10:00") && !on("2027-03-29T08:30:00+11:00"), "not in holidays")
+
+    let cam = SpeedCamera(la: at(12, 900).latitude, lo: at(12, 900).longitude, red: false, school: false, road: "", place: ""), side = SpeedCamera(la: at(300, 500).latitude, lo: at(300, 500).longitude, red: true, school: false, road: "", place: "")
+    func pass(_ from: Double, _ to: Double, route: Bool = false) -> (times: Int, first: Double, last: Double) {
+        var w = CameraWatch(), n = 0, first = 0.0, last = 0.0, y = from, t = 0.0
+        while from < to ? y < to : y > to {
+            let p = y
+            if w.update(at(0, y), course: from < to ? 0 : 180, speed: 17, at: t, cameras: [cam, side], along: { route ? ($0 == cam ? 900 - p : .infinity) : nil }) != nil { n += 1; first = abs(900 - y) }
+            if w.ahead != nil { last = y }
+            y += from < to ? 17 : -17; t += 1
+        }
+        return (n, first, last)
+    }
+    let a = pass(0, 1500), b = pass(0, 1500, route: true)
+    check(a.times == 1 && a.first > 270 && a.first < 320 && a.last > 850 && a.last < 960, "warns once, about 300 m before a camera at 60: \(a)")
+    check(b.times == 1 && b.last < 960, "the same along a route: \(b)")
+    check(pass(850, 0).times == 0, "not when driving away from it")
+}
+
 // The whole chain on the demo car.
 Task { @MainActor in
     let sim = SimTransport(), elm = ELM327(sim)

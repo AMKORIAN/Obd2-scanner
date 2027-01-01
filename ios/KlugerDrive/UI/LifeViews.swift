@@ -324,6 +324,10 @@ struct SettingsView: View {
                 }
                 section("Driving") {
                     Stepper("Warn me above \(Int(s.speedLimit)) km/h", value: $s.speedLimit, in: 40...130, step: 10).frame(minHeight: 44)
+                    Toggle("Show speed limits (NSW)", isOn: $s.showLimits).frame(minHeight: 44)
+                    Toggle("Warn about speed cameras and school zones", isOn: $s.roadAlerts).frame(minHeight: 44)
+                    if s.showLimits { Toggle("Tell me when I'm over the limit", isOn: $s.limitVoice).frame(minHeight: 44) }
+                    Text("Limits\(RoadGuide.day(app.road.zonesDate).map { " from \($0)" } ?? "") and fixed cameras\(RoadGuide.day(app.road.camerasDate).map { " from \($0)" } ?? "") © State of New South Wales (Transport for NSW), CC BY. Mobile and phone-detection cameras aren't included. Roadworks and changed signs aren't known, so the signs always come first.").font(.system(size: 13)).foregroundStyle(c.dim)
                     Toggle("Spoken directions", isOn: $s.voiceGuidance).frame(minHeight: 44)
                     Toggle("Call out harsh driving", isOn: $s.driveCoach).frame(minHeight: 44)
                     Toggle("Voice only while moving", isOn: $s.lockTyping).frame(minHeight: 44)

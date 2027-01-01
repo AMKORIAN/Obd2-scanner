@@ -377,6 +377,12 @@ import SwiftUI
     /// and then the turn after it would be the wrong thing to show or say.
     private static let taken = 12.0
 
+    /// How far ahead a place beside the road is: nil without a route to go by, and .infinity if the route doesn't pass it soon.
+    func metresAhead(to c: CLLocationCoordinate2D) -> Double? {
+        guard isDriving, follower.status == .on else { return nil }
+        return tracker.along(c, near: follower.along + 400, within: 600).map { $0 - follower.along } ?? .infinity
+    }
+
     private func guideTurn(along: Double, extra: Double, speed: Double) {
         let i = turns.firstIndex { $0.end > along - Self.taken } ?? turns.count - 1
         guard turns.indices.contains(i) else { return }

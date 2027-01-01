@@ -35,6 +35,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     let speaker = Speaker()
     let fuel = FuelService()
     let heat = HeatMonitor()
+    let road: RoadGuide
 
     var screen = Screen.dashboard
     var carTab = CarTab.gauges
@@ -59,6 +60,10 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         nav = Navigator(location: location, settings: settings)
         obd = OBDManager(settings: settings, trips: trips, records: records)
         music = MusicService(settings: settings)
+        road = RoadGuide(settings: settings)
+        road.speak = { [weak self] in self?.speaker.say($0) }
+        road.along = { [nav] in nav.metresAhead(to: $0) }
+        obd.postedLimit = { [road] in road.allowed }
         records.location = { [location] in location.location }
         trips.location = { [location] in location.location }
         nav.carSpeed = { [obd] in obd.speedNow.map { $0 / 3.6 } }
@@ -184,7 +189,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     func start() {
         UIApplication.shared.isIdleTimerDisabled = true
-        location.start(); contacts.start(); calendar.start(); heat.start(); obd.resume()
+        location.start(); contacts.start(); calendar.start(); heat.start(); road.start(); obd.resume()
         Task { await loadRecords() }
         Task {
             // Spotify may need the screen for a second, and only an app that's fully open can hand over to it.
@@ -208,6 +213,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     private func moved(_ l: CLLocation) {
         nav.update(l)
+        road.update(l)
         if !location.simulated { obd.moved(l) }
         // The demo car and the previewed drive should agree on speed.
         obd.simulator?.speedOverride = nav.isDriving && nav.previewDrive ? nav.previewSpeed : nil

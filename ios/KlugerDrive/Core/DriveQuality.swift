@@ -32,6 +32,8 @@ struct DriveQuality: Codable, Hashable {
     var cornering = 0.0, corneringHard = 0.0
     var moving = 0.0, easy = 0.0, over = 0.0, overWeighted = 0.0, limit = 110.0
     var steadySeconds = 0.0, uneven = 0.0, unevenHard = 0.0, strain = 0.0, longIdle = 0.0
+    /// Seconds judged against the signposted limit. Missing on trips from before the app knew it.
+    var signed: Double?
 
     /// 0 up to `from`, 1 at `to`, and more beyond it.
     private static func hardness(_ a: Double, _ from: Double, _ to: Double) -> Double { min(2, max(0, (a - from) / (to - from))) }
@@ -98,6 +100,7 @@ struct DriveQuality: Codable, Hashable {
         case .acceleration: return "\(share(gainedGently, gained)) of your speeding up was gentle. Hardest: \(g(hardestPush))."
         case .cornering: return cornering < 10 ? "Not enough bends to judge." : "Hardest bend: \(g(hardestCorner))."
         case .smoothness: return "The pace changed smoothly for \(share(steadySeconds - uneven, steadySeconds)) of the drive."
+        case .speed where (signed ?? 0) > moving * 0.5: return over < 1 ? "Never over the limit." : "Over the limit for \(share(over, moving)) of the drive."
         case .speed: return over < 1 ? "Never over your set \(Int(limit)) km/h." : "Over your set \(Int(limit)) km/h for \(share(over, moving)) of the drive."
         case .engine: return strain < 1 ? "No cold revving, high revs or labouring." : "\(Int(strain.rounded())) s of high revs, labouring or pushing it while cold."
         case .economy: return "\(share(easy, moving)) of the drive at easy revs\(longIdle < 1 ? "" : ", and \(Int((longIdle / 60).rounded(.up))) min of long idling")."

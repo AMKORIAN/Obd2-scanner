@@ -49,6 +49,8 @@ struct CarAlert: Identifiable, Equatable {
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var scan: Task<Void, Never>?
     @ObservationIgnored private var drive = DriveAnalyzer()
+    /// The signposted limit where the car is, if it's known.
+    @ObservationIgnored var postedLimit: (() -> Double?)?
     @ObservationIgnored private var healthModel = HealthAnalyzer()
     /// The same checks, but started afresh for each trip, so one drive never colours another's record.
     @ObservationIgnored private var tripHealth = HealthAnalyzer()
@@ -336,6 +338,7 @@ struct CarAlert: Identifiable, Equatable {
     private func process() {
         let now = Date(), t = now.timeIntervalSince1970
         drive.speedLimit = settings.speedLimit
+        drive.posted = isDemo ? nil : postedLimit?()
         healthModel.ingest(readings, at: t)
         tripHealth.ingest(readings, at: t)
         rescanIfNeeded()

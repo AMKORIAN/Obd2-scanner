@@ -39,6 +39,10 @@ enum Appearance: String, Codable, CaseIterable { case auto = "Automatic", day = 
     var playInCar = Store.load("playInCar", true) { didSet { Store.save("playInCar", playInCar) } }
     var autoPlay = Store.load("autoPlay", true) { didSet { Store.save("autoPlay", autoPlay) } }
     var speedLimit = Store.load("speedLimit", 110.0) { didSet { Store.save("speedLimit", speedLimit) } }
+    /// Signposted limits, fixed cameras and school zones in NSW.
+    var showLimits = Store.load("showLimits", true) { didSet { Store.save("showLimits", showLimits) } }
+    var roadAlerts = Store.load("roadAlerts", true) { didSet { Store.save("roadAlerts", roadAlerts) } }
+    var limitVoice = Store.load("limitVoice", false) { didSet { Store.save("limitVoice", limitVoice) } }
     var voiceGuidance = Store.load("voiceGuidance", true) { didSet { Store.save("voiceGuidance", voiceGuidance) } }
     var driveCoach = Store.load("driveCoach", false) { didSet { Store.save("driveCoach", driveCoach) } }
     var lockTyping = Store.load("lockTyping", true) { didSet { Store.save("lockTyping", lockTyping) } }

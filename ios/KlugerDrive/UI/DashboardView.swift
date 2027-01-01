@@ -28,7 +28,7 @@ struct CarStrip: View {
         if tall {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    if moving { speed } else { car }
+                    if moving { HStack(spacing: 6) { speed; if let l = app.road.limit { LimitSign(limit: l, size: 42) } } } else { car }
                     status
                 }.frame(width: 138, alignment: .leading).frame(maxHeight: .infinity)
                 readings
@@ -38,6 +38,7 @@ struct CarStrip: View {
                 HStack(alignment: .center) {
                     if moving { speed } else { Text("Kluger").font(.system(size: 26, weight: .medium)).foregroundStyle(c.ink) }
                     Spacer(minLength: 4)
+                    if moving, let l = app.road.limit { LimitSign(limit: l, size: 46).padding(.trailing, 4) }
                     if app.obd.isLive { dot } else { status }
                 }.frame(height: 54).padding(.horizontal, 4)
                 car.frame(maxHeight: .infinity)
@@ -51,7 +52,7 @@ struct CarStrip: View {
 
     private var speed: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(60, .light)).foregroundStyle((app.speed ?? 0) > app.settings.speedLimit ? c.bad : c.ink)
+            Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(60, .light)).foregroundStyle(app.road.isOver(app.speed) ? c.bad : c.ink)
             Text("km/h").font(.system(size: 14)).foregroundStyle(c.dim)
         }.lineLimit(1).minimumScaleFactor(0.7).accessibilityElement(children: .combine)
     }
@@ -207,14 +208,15 @@ struct HeadUpView: View {
     @State private var before: CGFloat = 0.5
     @Environment(\.scenePhase) private var phase
     var body: some View {
-        let over = (app.speed ?? 0) > app.settings.speedLimit, col = Color(hex: over ? 0xFF4B2E : 0x7CFFB2)
+        let over = app.road.isOver(app.speed), col = Color(hex: over ? 0xFF4B2E : 0x7CFFB2)
         ZStack {
             Color.black.ignoresSafeArea()
             GeometryReader { g in
                 HStack(spacing: 30) {
                     VStack(spacing: -4) {
                         Text(app.speed.map { "\(Int($0))" } ?? "–").font(.dial(min(g.size.height * 0.62, g.size.width * 0.27), .bold)).lineLimit(1).minimumScaleFactor(0.5)
-                        Text("km/h").font(.system(size: 24, weight: .medium)).opacity(0.75)
+                        Text(app.road.limit.map { "km/h · limit \($0.kmh)" } ?? "km/h").font(.system(size: 24, weight: .medium)).opacity(0.75)
+                        if let a = app.road.ahead { Label("Camera \(Maneuver.distance(a.metres))", systemImage: "camera.fill").font(.system(size: 24, weight: .bold)).padding(.top, 10) }
                     }.frame(maxWidth: .infinity)
                     if app.nav.isDriving, let t = app.nav.turn {
                         VStack(spacing: 8) {

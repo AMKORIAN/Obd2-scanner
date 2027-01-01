@@ -37,7 +37,8 @@ struct Shell: View {
         let strip = app.nav.isDriving && ![.maps, .dashboard, .headup].contains(app.screen)
         return VStack(spacing: 0) {
             page
-            if strip { TurnStrip().padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 6) }
+            if app.road.ahead != nil, ![.maps, .dashboard, .headup].contains(app.screen) { CameraChip(wide: true).padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 6) }
+            else if strip { TurnStrip().padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 6) }
         }
     }
     @ViewBuilder private var page: some View {

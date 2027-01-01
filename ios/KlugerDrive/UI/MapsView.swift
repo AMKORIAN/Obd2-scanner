@@ -38,6 +38,7 @@ struct DriveMap: View {
         Map(position: $camera, selection: $feature) {
             otherRoutes
             chosenRoute
+            cameras
             places
             if !steady, let l = app.location.location { Annotation("", coordinate: l.coordinate) { CarPuck().scaleEffect(0.8) } }
         }
@@ -105,6 +106,16 @@ struct DriveMap: View {
             // The chosen one last, so it's on top.
             ForEach(Array(nav.routes.enumerated()).sorted { $1.offset == nav.selected && $0.offset != nav.selected }, id: \.offset) { i, r in
                 if i == nav.selected || RouteTracker.metres(nav.labels[i], nav.labels[nav.selected]) > r.distance * 0.1 { Annotation("", coordinate: nav.labels[i]) { timeLabel(i, r.expectedTravelTime) } }
+            }
+        }
+    }
+    @MapContentBuilder private var cameras: some MapContent {
+        if app.settings.roadAlerts, !calm, app.nav.phase != .choosing, (shown?.distance ?? 0) < 12_000 {
+            ForEach(Array(app.road.nearby.enumerated()), id: \.offset) { _, x in
+                Annotation("", coordinate: x.coordinate) {
+                    Image(systemName: x.red ? "light.beacon.max.fill" : "camera.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(.black).frame(width: 24, height: 24)
+                        .background(Color(hex: 0xFFB020), in: .circle).overlay { Circle().strokeBorder(.white, lineWidth: 1.5) }.accessibilityLabel(x.name)
+                }
             }
         }
     }
@@ -225,6 +236,7 @@ struct MapPane: View {
                         panel.frame(maxWidth: tall ? .infinity : side, maxHeight: tall ? g.size.height * (typing ? 0.95 : home ? 0.6 : 0.44) : .infinity, alignment: .top).panel(18).padding(home ? 8 : 10)
                     }
                 } else if nav.isDriving || nav.phase == .arrived { driving(side) } else { idle(side) }
+                if !home, !tall, !typing { speedBox.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(10) }
                 if !(tall && typing) {
                     controls.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.trailing, home ? 8 : 12).padding(.top, controlsTop)
                 }
@@ -302,6 +314,7 @@ struct MapPane: View {
                     chip("fork.knife", "Food") { Task { await app.nearby("restaurant", "Food") } }
                 }.padding(.vertical, 6).padding(.horizontal, 2)
             }.padding(.vertical, -6).padding(.trailing, tall ? 0 : 62)
+            CameraChip()
             Spacer(minLength: 0)
             SuggestionChip()
         }.padding(8)
@@ -370,6 +383,19 @@ struct MapPane: View {
 
     // MARK: Driving
 
+    /// Speed, the limit, and any camera coming up.
+    private var speedBox: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            CameraChip()
+            if let v = app.speed, app.nav.isDriving || v > 5 || app.obd.isLive {
+                HStack(spacing: 10) {
+                    if let l = app.road.limit { LimitSign(limit: l, size: 50) }
+                    VStack(spacing: -2) { Text("\(Int(v))").font(.dial(30)); Text("km/h").font(.system(size: 12)).foregroundStyle(c.dim) }.foregroundStyle(app.road.isOver(v) ? c.bad : c.ink).frame(minWidth: 52)
+                }.padding(.horizontal, 14).frame(height: 70).panel(18)
+            }
+        }
+    }
+
     private func driving(_ side: CGFloat) -> some View {
         let nav = app.nav
         return ZStack(alignment: .bottomTrailing) {
@@ -385,6 +411,7 @@ struct MapPane: View {
                     } else { PillButton("Done", filled: true) { nav.cancel() } }
                 } else {
                     TurnCard(small: home).frame(width: tall ? nil : max(225, side * 0.7))   // Narrower than the cards below, to leave the roads in view.
+                    if home || tall { CameraChip() }
                     if nav.coasting { Label("No GPS here. Following the car's speed.", systemImage: "location.slash").font(.system(size: 14)).foregroundStyle(c.ink).padding(.horizontal, 12).padding(.vertical, 8).panel(12) }
                     if let o = nav.offer { OfferCard(offer: o) }
                 }
@@ -392,10 +419,6 @@ struct MapPane: View {
                 if nav.isDriving { TripBar() }
             }.frame(maxWidth: tall ? .infinity : side)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            if let v = app.speed, !tall, !home {
-                VStack(spacing: -2) { Text("\(Int(v))").font(.dial(30)); Text("km/h").font(.system(size: 12)).foregroundStyle(c.dim) }
-                    .foregroundStyle(v > app.settings.speedLimit ? c.bad : c.ink).frame(width: 88, height: 70).panel(18)
-            }
         }.padding(home ? 8 : 10)
     }
 }
