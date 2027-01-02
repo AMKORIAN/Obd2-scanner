@@ -127,7 +127,7 @@ struct SpeedLimitFinder {
             return limit
         }
         missed = 0
-        if limit == nil || b.speed == base { base = b.speed; next = nil }
+        if (limit == nil && !doubted) || b.speed == base { base = b.speed; next = nil }
         else {
             // Passing a side street or going under a bridge can match once, but not three times running.
             let times = next?.speed == b.speed ? (next?.times ?? 0) + 1 : 1
@@ -136,7 +136,7 @@ struct SpeedLimitFinder {
         }
         // Some motorways have no posted limit in the data, only the 50 of the streets around them. Traffic well above that gives it away,
         // and then it's better to say nothing than to be wrong.
-        if b.kind == .usual || b.kind == .shared, b.speed == base { if kmh > Double(base) + 12 { tooFast += 1 } else if !doubted { tooFast = 0 } } else { tooFast = 0; doubted = false }
+        if b.kind == .usual || b.kind == .shared, b.speed == base { if kmh > Double(base) + 12 { tooFast += 1 } else if !doubted { tooFast = 0 } } else if b.speed == base { tooFast = 0; doubted = false }
         if tooFast >= 4 { doubted = true }
         if doubted { limit = nil; return nil }
         steady = b.kind == .variable ? 0 : steady + 1
