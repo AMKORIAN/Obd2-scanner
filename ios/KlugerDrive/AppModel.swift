@@ -93,6 +93,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     // MARK: Parking
 
     @ObservationIgnored private var leaving: Task<Void, Never>?
+    @ObservationIgnored private var away: Task<Void, Never>?
     @ObservationIgnored private var parkedByItself: Date?
 
     /// The car is parked when the phone loses the car's Bluetooth audio.
@@ -103,7 +104,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let now = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portName)
-                if ParkingRule.leftCar(before: before, now: now, deviceGone: gone) { self.leftCar() } else { self.inCar() }
+                if ParkingRule.leftCar(before: before, now: now, deviceGone: gone) { self.leftCar() } else { self.inCar(); self.elsewhere() }
             }
         }
         inCar()
@@ -112,6 +113,17 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
     private func inCar() {
         guard MusicService.inCar, UIApplication.shared.applicationState == .active || !location.needs.isEmpty else { return }
         location.keepRunning(.carAudio, true)
+    }
+    /// The sound went to headphones or another speaker. 207FM can then leave unnoticed, so don't keep GPS on waiting for it.
+    private func elsewhere() {
+        away?.cancel(); away = nil
+        guard !MusicService.inCar, location.needs.contains(.carAudio) else { return }
+        away = Task {
+            // The microphone borrows the sound for a moment too.
+            try? await Task.sleep(for: .seconds(300))
+            guard !Task.isCancelled, !MusicService.inCar else { return }
+            location.keepRunning(.carAudio, false)
+        }
     }
     private func leftCar() {
         // Without this the app may have been asleep, and the news is old: the phone could be anywhere by now.

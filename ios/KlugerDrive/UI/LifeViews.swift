@@ -359,6 +359,7 @@ struct SettingsView: View {
                     ForEach(Array(["Tap Automation, then +", "Choose Bluetooth, then \(ConnectRule.carAudio)", "Tick Is Disconnected and untick Is Connected", "Choose Run Immediately, then Next", "Search for Kluger Drive and pick Save parking spot", "Tap Place and choose Current Location", "Tap Done"].enumerated()), id: \.offset) { i, t in
                         HStack(alignment: .firstTextBaseline, spacing: 10) { Text("\(i + 1)").monospacedDigit().foregroundStyle(c.dim).frame(width: 18, alignment: .trailing); Text(t) }.frame(minHeight: 30)
                     }
+                    Text("Can't find Save parking spot? Close Shortcuts completely and open it again.").foregroundStyle(c.dim)
                 }
                 section("Siri") {
                     Text("Say “Hey Siri”, then one of these:").foregroundStyle(c.dim)
