@@ -37,6 +37,8 @@ let cases: [(String, VoiceCommand)] = [
 for (s, want) in cases { let got = VoiceCommand.parse(s); check(got == want, "“\(s)” → \(got)") }
 
 check(ParkingRule.usable(age: 29, accuracy: 12) && !ParkingRule.usable(age: 31, accuracy: 12) && !ParkingRule.usable(age: 2, accuracy: 150) && !ParkingRule.usable(age: 2, accuracy: -1), "parking needs a recent, accurate position")
+check(ParkingRule.leftCar(before: ["207FM"], now: ["Speaker"], deviceGone: true) && !ParkingRule.leftCar(before: ["207FM"], now: ["Speaker"], deviceGone: false) && !ParkingRule.leftCar(before: ["AirPods"], now: ["Speaker"], deviceGone: true) && !ParkingRule.leftCar(before: ["207FM"], now: ["207FM"], deviceGone: true), "only losing 207FM means the car is parked")
+check(ParkingRule.standing(speed: 0) && ParkingRule.standing(speed: -1) && !ParkingRule.standing(speed: 14), "a dropout on the road isn't parking")
 
 // Health over many trips.
 func point(_ day: Int, _ t1: Double?, _ v: Double? = 14.1, score: Int = 90, km: Double = 10, sure: Double = 1, codes: [String]? = []) -> HealthPoint {

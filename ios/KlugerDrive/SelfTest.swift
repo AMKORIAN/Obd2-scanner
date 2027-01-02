@@ -150,7 +150,7 @@ import SwiftUI
         place.keepRunning(.directions, false)
         let spot = nav.parked
         note(await nav.saveParking() && nav.parked != nil, "saves a parking spot from a fresh position")
-        await nav.engineStopped(); nav.engineResumed(); nav.parked = spot
+        nav.parked = spot
 
         await obd.clearCodes(); note(obd.faults.stored.isEmpty && obd.codeError == nil, "clears codes")
         note(await until(90) { obd.trip.km > 0.25 }, "trip distance counts")

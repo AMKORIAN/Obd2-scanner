@@ -24,7 +24,7 @@ import SwiftUI
     }
 
     /// Why location should keep running with the screen off. Each reason ends on its own.
-    enum Need { case directions, trip }
+    enum Need { case directions, trip, carAudio }
     private(set) var needs: Set<Need> = []
 
     func keepRunning(_ n: Need, _ on: Bool) {

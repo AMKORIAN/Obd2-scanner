@@ -553,23 +553,15 @@ import SwiftUI
 
     // MARK: Extras
 
-    /// The spot before the engine stopped, in case it was only a stall.
-    @ObservationIgnored private var spotBefore: Place??
-
     /// Remembers where the car is. Without a recent, accurate position the last saved spot is kept.
     @discardableResult func saveParking() async -> Bool {
         guard let l = await location.fresh() else { return false }
-        parked = Place(name: "Kluger", subtitle: "Parked \(Date().formatted(date: .abbreviated, time: .shortened))", latitude: l.coordinate.latitude, longitude: l.coordinate.longitude)
+        park(at: l)
         return true
     }
-    /// The engine stopped, so this is probably the spot.
-    func engineStopped() async {
-        let before = parked
-        if await saveParking() { spotBefore = .some(before) }
+    func park(at l: CLLocation) {
+        parked = Place(name: "Kluger", subtitle: "Parked \(Date().formatted(date: .abbreviated, time: .shortened))", latitude: l.coordinate.latitude, longitude: l.coordinate.longitude)
     }
-    /// It started again before the trip ended, so the car wasn't parked after all.
-    func engineResumed() { if let b = spotBefore { parked = b; spotBefore = nil } }
-    func tripEnded() { spotBefore = nil }
 
     func openInAppleMaps(_ p: Place, walking: Bool = false) {
         let m = MKMapItem(placemark: MKPlacemark(coordinate: p.coordinate))

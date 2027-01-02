@@ -29,7 +29,7 @@ struct CarAlert: Identifiable, Equatable {
 
     @ObservationIgnored var onSpeak: ((String) -> Void)?
     /// What the real car's engine is doing. The demo car never reports.
-    enum Engine { case started, stopped, resumed, tripEnded }
+    enum Engine { case started, tripEnded }
     @ObservationIgnored var onEngine: ((Engine) -> Void)?
     /// True from the first time the engine turns until the trip is over.
     @ObservationIgnored private(set) var tripRunning = false
@@ -37,7 +37,6 @@ struct CarAlert: Identifiable, Equatable {
     @ObservationIgnored var onOdometer: ((Double) -> Void)?
     /// Set while the iPhone is hot: what the warnings, speed and trip need is still read all the time, the rest now and then.
     @ObservationIgnored var calm = false
-    @ObservationIgnored private var stopReported = false
     @ObservationIgnored private var lastSave = Date()
     @ObservationIgnored let trips: TripStore
     @ObservationIgnored let records: RecordStore
@@ -222,28 +221,21 @@ struct CarAlert: Identifiable, Equatable {
         }
     }
 
-    /// Old readings would hide the GPS speed. The spot is only a parking spot if the car had stopped.
+    /// Old readings would hide the GPS speed.
     private func lostCar() {
-        engineMayHaveStopped()
         readings = Readings()
         endTrip()
     }
 
-    /// Reported once per stop, as early as it shows: a minute later the phone may have left the car.
-    private func engineMayHaveStopped() {
-        guard tripRunning, !stopReported, (readings["speed"] ?? 99) < 5 else { return }
-        stopReported = true
-        onEngine?(.stopped)
-    }
     private func endTrip() {
         guard tripRunning else { return }
-        tripRunning = false; stopReported = false
+        tripRunning = false
         onEngine?(.tripEnded)
     }
     private func engineTurning() {
-        guard !isDemo else { return }
-        if !tripRunning { tripRunning = true; stopReported = false; onEngine?(.started) }
-        else if stopReported { stopReported = false; onEngine?(.resumed) }
+        guard !isDemo, !tripRunning else { return }
+        tripRunning = true
+        onEngine?(.started)
     }
 
     /// Saves the drive so far, so a crash can't lose it.
@@ -312,7 +304,6 @@ struct CarAlert: Identifiable, Equatable {
             misses = got ? 0 : misses + 1
             if got { lastReading = Date() }
             // Turning the key off silences the engine computer at once.
-            if misses == 1 { engineMayHaveStopped() }
             if misses > 3 { throw OBDError("The ignition looks off. I'll reconnect when the car is on.") }
             if !supported.contains(0x42), Date().timeIntervalSince(lastVolts) > 5 {
                 lastVolts = Date()
@@ -361,7 +352,6 @@ struct CarAlert: Identifiable, Equatable {
         if now.timeIntervalSince(lastSave) >= 60 { checkpoint() }
 
         if (readings["rpm"] ?? 0) < 300 {
-            engineMayHaveStopped()
             if engineOffSince == nil { engineOffSince = now }
             if let s = engineOffSince, now.timeIntervalSince(s) > 60, trip.km > 0.2 || tripRunning {
                 finishTrip(); endTrip()

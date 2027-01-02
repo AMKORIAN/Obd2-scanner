@@ -354,6 +354,12 @@ struct SettingsView: View {
                     Text("On newer versions, tap + for a new shortcut and then Automation. Already have one that opens Kluger Drive? It works too. An iPhone won't show an app while it's locked, so unlock it when you get in.").foregroundStyle(c.dim)
                     if let u = URL(string: "shortcuts://") { PillButton("Open Shortcuts", "arrow.up.right") { UIApplication.shared.open(u) } }
                 }
+                section("Where you parked") {
+                    Text("Kluger Drive saves the spot when your iPhone disconnects from \(ConnectRule.carAudio), as long as the app was open during the drive. To save it even when the app is closed, set this up once in Shortcuts:").foregroundStyle(c.dim)
+                    ForEach(Array(["Tap Automation, then +", "Choose Bluetooth, then \(ConnectRule.carAudio)", "Tick Is Disconnected and untick Is Connected", "Choose Run Immediately, then Next", "Search for Kluger Drive and pick Save parking spot", "Tap Place and choose Current Location", "Tap Done"].enumerated()), id: \.offset) { i, t in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) { Text("\(i + 1)").monospacedDigit().foregroundStyle(c.dim).frame(width: 18, alignment: .trailing); Text(t) }.frame(minHeight: 30)
+                    }
+                }
                 section("Siri") {
                     Text("Say “Hey Siri”, then one of these:").foregroundStyle(c.dim)
                     ForEach(["How's my Kluger", "Kluger fuel range", "Take me home with Kluger", "Find petrol with Kluger", "Where did I park my Kluger"], id: \.self) { Text("“\($0)”").frame(minHeight: 30) }

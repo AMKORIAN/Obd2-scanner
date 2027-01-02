@@ -1,4 +1,5 @@
 import AppIntents
+import CoreLocation
 
 // What Siri and the Shortcuts app can ask for. The answers come from the same place as the microphone button's.
 
@@ -42,6 +43,18 @@ struct StartDriveIntent: AppIntent {
     static let openAppWhenRun = true
     @MainActor func perform() async throws -> some IntentResult {
         Task { await AppModel.shared.startDrive() }
+        return .result()
+    }
+}
+
+/// For the automation that runs when the phone leaves the car's Bluetooth.
+struct SaveParkingIntent: AppIntent {
+    static let title: LocalizedStringResource = "Save parking spot"
+    static let description = IntentDescription("Remembers where your Kluger is, without opening the app.")
+    @Parameter(title: "Place", description: "Choose Current Location, so it also works when Kluger Drive is closed.") var place: CLPlacemark?
+    static var parameterSummary: some ParameterSummary { Summary("Save parking spot at \(\.$place)") }
+    @MainActor func perform() async throws -> some IntentResult {
+        _ = await AppModel.shared.parkedFromShortcut(place?.location)
         return .result()
     }
 }

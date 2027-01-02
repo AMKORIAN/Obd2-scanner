@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreLocation
 import SwiftUI
 
@@ -81,23 +82,64 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         location.onUpdate = { [weak self] l in self?.moved(l) }
     }
 
-    @ObservationIgnored private var parking: Task<Void, Never>?
-
-    /// Follows the real car's engine: location keeps running through the trip, and the spot is saved before it's let go.
+    /// Follows the real car's engine: location keeps running through the trip.
     private func engine(_ e: OBDManager.Engine) {
         switch e {
         case .started: location.keepRunning(.trip, true)
-        case .resumed: parking?.cancel(); nav.engineResumed()
-        case .stopped: parking = Task { await nav.engineStopped() }
-        case .tripEnded:
-            let last = parking
-            Task {
-                await last?.value
-                nav.tripEnded()
-                // Another trip may have begun while the last position came in.
-                if !obd.tripRunning { location.keepRunning(.trip, false) }
+        case .tripEnded: location.keepRunning(.trip, false)
+        }
+    }
+
+    // MARK: Parking
+
+    @ObservationIgnored private var leaving: Task<Void, Never>?
+    @ObservationIgnored private var parkedByItself: Date?
+
+    /// The car is parked when the phone loses the car's Bluetooth audio.
+    private func watchCarAudio() {
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
+            let gone = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+            let before = (n.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription)?.outputs.map(\.portName) ?? []
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portName)
+                if ParkingRule.leftCar(before: before, now: now, deviceGone: gone) { self.leftCar() } else { self.inCar() }
             }
         }
+        inCar()
+    }
+    /// Location keeps running while the phone is on the car's audio, so the spot is also saved with another app open or the screen off.
+    private func inCar() {
+        guard MusicService.inCar, UIApplication.shared.applicationState == .active || !location.needs.isEmpty else { return }
+        location.keepRunning(.carAudio, true)
+    }
+    private func leftCar() {
+        // Without this the app may have been asleep, and the news is old: the phone could be anywhere by now.
+        guard location.needs.contains(.carAudio) else { return }
+        leaving?.cancel()
+        leaving = Task {
+            // Where it is right now, before the phone is carried away.
+            let spot = await location.fresh(within: 10)
+            let standing = spot.map { ParkingRule.standing(speed: $0.speed) } ?? true
+            // A short dropout isn't parking. On the road it gets longer to come back.
+            for _ in 0..<(standing ? 5 : 60) {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled || MusicService.inCar { return }
+            }
+            if let spot, standing { nav.park(at: spot); parkedByItself = Date() }
+            location.keepRunning(.carAudio, false)
+        }
+    }
+    /// From the Shortcuts automation, which also works when the app is closed. `place` is the position Shortcuts found, for when iOS won't give the app one.
+    func parkedFromShortcut(_ place: CLLocation?) async -> Bool {
+        // The app has most likely seen it too, and sooner.
+        if leaving != nil { await leaving?.value }
+        if let p = parkedByItself, -p.timeIntervalSinceNow < 120 { return true }
+        let here = await location.fresh(within: 10, wait: 5)
+        if let here, !ParkingRule.standing(speed: here.speed) { return false }
+        guard let l = here ?? place else { return false }
+        nav.park(at: l); parkedByItself = Date()
+        return true
     }
 
     /// Asked for by hand, so say how it went.
@@ -181,7 +223,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         Task {
             // The sound can take a few seconds to move over to the car.
             for _ in 0..<8 {
-                if MusicService.inCar { await startDrive(); return }
+                if MusicService.inCar { inCar(); await startDrive(); return }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -189,7 +231,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
 
     func start() {
         UIApplication.shared.isIdleTimerDisabled = true
-        location.start(); contacts.start(); calendar.start(); heat.start(); road.start(); obd.resume()
+        location.start(); contacts.start(); calendar.start(); heat.start(); road.start(); obd.resume(); watchCarAudio()
         Task { await loadRecords() }
         Task {
             // Spotify may need the screen for a second, and only an app that's fully open can hand over to it.
@@ -202,7 +244,7 @@ enum CarTab: String, CaseIterable { case gauges = "Gauges", health = "Health", c
         }
     }
     /// Back from another app: pick up anything that changed meanwhile.
-    func resumed() { obd.resume(); clock = Date(); calendar.load(); remindService(); if launched { music.resumed() }; launched = true; checkCarAudio() }
+    func resumed() { obd.resume(); clock = Date(); calendar.load(); remindService(); if launched { music.resumed() }; launched = true; inCar(); checkCarAudio() }
 
     func open(_ s: Screen) {
         withAnimation(.spring(duration: 0.38, bounce: 0.12)) { screen = s }
