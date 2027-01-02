@@ -352,6 +352,10 @@ do {
     let signs = along(604, 15)
     check(signs.allSatisfy { $0?.kmh == 60 } && zip(signs, signs.dropFirst()).filter { $0 != $1 }.count == 2, "a shared path isn't the road, and a changing sign doesn't flicker")
 
+    let after = SpeedZones(pack([(4, 10, [at(0, 0), at(0, 400)]), (0, 50, [at(0, 400), at(0, 1400)])]))!
+    var g = SpeedLimitFinder(); let seen = (0..<80).map { g.update(at(0, Double($0) * 13), accuracy: 8, course: 0, speed: 13, at: sunday, zones: after)?.kmh }
+    check(seen[20] == nil && seen[40] == 50, "the doubt ends with the next limit")
+
     func on(_ s: String) -> Bool { SchoolDays.isOn(iso.date(from: s)!, hours: [480, 570, 870, 960]) }
     check(on("2027-02-08T09:29:00+11:00") && !on("2027-02-08T09:30:00+11:00") && on("2027-07-19T15:00:00+10:00") && on("2027-12-20T15:59:00+11:00"), "school hours, teachers' days included")
     check(!on("2027-01-04T08:30:00+11:00") && !on("2027-06-14T08:30:00+10:00") && !on("2027-04-15T08:30:00+10:00") && !on("2027-03-29T08:30:00+11:00"), "not in holidays")

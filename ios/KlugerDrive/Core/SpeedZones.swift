@@ -132,7 +132,7 @@ struct SpeedLimitFinder {
             // Passing a side street or going under a bridge can match once, but not three times running.
             let times = next?.speed == b.speed ? (next?.times ?? 0) + 1 : 1
             next = (b.speed, times)
-            if times >= (speed > 17 ? 3 : 4) { base = b.speed; next = nil }
+            if times >= (speed > 17 ? 3 : 4) { base = b.speed; next = nil; doubted = false; tooFast = 0 }
         }
         // Some motorways have no posted limit in the data, only the 50 of the streets around them. Traffic well above that gives it away,
         // and then it's better to say nothing than to be wrong.
